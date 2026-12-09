@@ -18,6 +18,7 @@
     { id: 'short', label: 'TikTok / Shorts', icon: 'smartphone' },
     { id: 'video', label: 'Vídeo longo', icon: 'play' },
     { id: 'live', label: 'Live', icon: 'radio' },
+    { id: 'lband', label: 'L-Band', icon: 'panel-bottom' },
     { id: 'other', label: 'Outro', icon: 'sparkles' },
   ];
   const PLATFORMS = ['Instagram', 'TikTok', 'YouTube', 'Twitch', 'Kick', 'X', 'Discord', 'Outro'];
@@ -47,6 +48,51 @@
     { id: 'views', label: 'Views' }, { id: 'likes', label: 'Curtidas' }, { id: 'comments', label: 'Comentários' },
     { id: 'shares', label: 'Compart.' }, { id: 'clicks', label: 'Cliques' },
   ];
+  // Detalhe de cada formato (crm.partner_deliveries.metrics, migration 011).
+  // As colunas de CONTENT_FIELDS seguem somando no Dashboard; estas só detalham.
+  const KIND_METRICS = {
+    live: [
+      { id: 'timing', label: 'Momento na live', text: true, ph: '1:30:00' },
+      { id: 'duration_min', label: 'Duração (min)' },
+      { id: 'avg_viewers', label: 'Média de viewers' },
+      { id: 'peak_viewers', label: 'Pico de viewers' },
+      { id: 'hours_watched', label: 'Horas assistidas' },
+    ],
+    lband: [
+      { id: 'lband_hours', label: 'Horas com L-Band' },
+      { id: 'exhibitions', label: 'Exibições' },
+      { id: 'avg_viewers', label: 'Média de viewers' },
+      { id: 'peak_viewers', label: 'Pico de viewers' },
+      { id: 'hours_watched', label: 'Horas assistidas' },
+    ],
+    story: [
+      { id: 'screens', label: 'Telas' },
+      { id: 'reach', label: 'Alcance' },
+      { id: 'interactions', label: 'Interações' },
+      { id: 'replies', label: 'Respostas' },
+    ],
+    _post: [{ id: 'reach', label: 'Alcance' }, { id: 'saves', label: 'Salvamentos' }],
+  };
+  const metricsOf = (kind) => KIND_METRICS[kind] || (kind === 'other' ? [] : KIND_METRICS._post);
+  // Rótulo das colunas comuns conforme o formato
+  const fieldLabel = (kind, id) => (kind === 'story' ? { views: 'Impressões', clicks: 'Toques no link', comments: 'Respostas no direct' }
+    : kind === 'live' || kind === 'lband' ? { views: 'Views da live', clicks: 'Cliques no link' } : {})[id]
+    || CONTENT_FIELDS.find(f => f.id === id)?.label || id;
+  const _num0 = (n) => { const v = Number(n); return Number.isFinite(v) && n !== null && n !== '' ? v : null; };
+  const _compact = (n) => { const v = Number(n) || 0; return v >= 1e6 ? (v / 1e6).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mi' : v >= 1e4 ? Math.round(v / 1e3).toLocaleString('pt-BR') + ' mil' : v.toLocaleString('pt-BR'); };
+  // Resumo curto das métricas de uma entrega (linhas e tabela)
+  function _metricLine(d) {
+    const m = d.metrics || {}; const out = [];
+    if (d.views) out.push(`${_compact(d.views)} ${d.kind === 'story' ? 'impr.' : 'views'}`);
+    if (m.avg_viewers) out.push(`média ${_compact(m.avg_viewers)}`);
+    if (m.peak_viewers) out.push(`pico ${_compact(m.peak_viewers)}`);
+    if (m.hours_watched) out.push(`${_compact(m.hours_watched)} h`);
+    if (m.reach) out.push(`alcance ${_compact(m.reach)}`);
+    if (m.interactions) out.push(`${_compact(m.interactions)} interações`);
+    if (d.clicks) out.push(`${_compact(d.clicks)} ${d.kind === 'story' ? 'toques' : 'cliques'}`);
+    if (m.lband_hours) out.push(`${m.lband_hours} h de L-Band`);
+    return out.join(' · ');
+  }
   const PRODUCT_ORDER = ['rips', 'chute', 'sortudão', 'sortudao', 'naipe', 'cap', 'fortuna'];
   const MONTHS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
   const WEEKDAYS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
@@ -61,6 +107,11 @@
   let _detailMonth = null;   // mês mostrado dentro do modal
   let _contractOpen = false; // seção "Contrato e dados" aberta no modal
   let _detailTab = 'entregas'; // aba do parceiro: 'entregas' | 'escopo'
+  // Visão Entregas (tabela de todas as entregas do produto)
+  let _dKind = '';           // formato
+  let _dSt = '';             // status ('' = todos; 'late' = atrasadas)
+  let _dAll = false;         // true = todo o período; false = mês do seletor
+  const _dSel = new Set();   // entregas marcadas para ação em massa
 
   // ── Utilidades ──
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -153,7 +204,8 @@
         <div class="ptn-toolbar">
           <div class="ptn-seg" role="tablist" aria-label="Visão">
             <button data-v="list" class="${_view === 'list' ? 'on' : ''}" onclick="window._ptnView('list')"><i data-lucide="layout-grid"></i> Parceiros</button>
-            <button data-v="calendar" class="${_view === 'calendar' ? 'on' : ''}" onclick="window._ptnView('calendar')"><i data-lucide="calendar-days"></i> Calendário</button>
+            <button data-v="deliveries" class="${_view === 'deliveries' ? 'on' : ''}" onclick="window._ptnView('deliveries')"><i data-lucide="list-video"></i> Entregas</button>
+            <button data-v="calendar" class=""${_view === 'calendar' ? 'on' : ''}" onclick="window._ptnView('calendar')"><i data-lucide="calendar-days"></i> Calendário</button>
             <button data-v="results" class="${_view === 'results' ? 'on' : ''}" onclick="window._ptnView('results')"><i data-lucide="chart-no-axes-combined"></i> Resultados</button>
           </div>
           <label class="ptn-search"><i data-lucide="search"></i>
@@ -241,7 +293,7 @@
     _renderKpis(list);
     const c = document.getElementById('ptn-content');
     if (!c) return;
-    c.innerHTML = _view === 'calendar' ? _calendarHTML(list) : _view === 'results' ? _resultsHTML(list) : _listHTML(list);
+    c.innerHTML = _view === 'calendar' ? _calendarHTML(list) : _view === 'results' ? _resultsHTML(list) : _view === 'deliveries' ? _deliveriesHTML(list) : _listHTML(list);
     lucide.createIcons();
   }
 
@@ -266,6 +318,19 @@
         kpi('user-plus', 'Cadastros', _int(t.registrations), `${_int(t.ftd)} FTDs no mês`) +
         kpi('banknote', 'Depósitos', _brl(t.deposits), `receita ${_brl(t.net_rev)}`) +
         kpi('target', 'Custo por cadastro', cpa == null ? '—' : _brl(cpa), t.views ? `${_int(t.views)} views nas entregas` : 'investimento ÷ cadastros');
+      return;
+    }
+    if (el && _view === 'deliveries') {
+      const rows = _dRows(list);
+      const done = rows.filter(isDone);
+      const sum = (k) => done.reduce((n, d) => n + (Number(d[k]) || 0), 0);
+      const hw = done.reduce((n, d) => n + (Number(d.metrics?.hours_watched) || 0), 0);
+      el.hidden = false;
+      el.innerHTML =
+        kpi('list-checks', 'Entregues', `${done.length}/${rows.length}`, `${rows.filter(d => d.status === 'approved').length} aprovadas · ${rows.filter(d => d.status === 'delivered').length} a aprovar`) +
+        kpi('eye', 'Views e impressões', _compact(sum('views')), hw ? `${_compact(hw)} h assistidas nas lives` : 'soma das entregas feitas') +
+        kpi('mouse-pointer-click', 'Cliques e toques', _int(sum('clicks')), 'no link das entregas') +
+        kpi('alarm-clock', 'Atrasadas', rows.filter(d => dStatus(d) === 'late').length, 'previstas com data vencida', rows.some(d => dStatus(d) === 'late') ? 'var(--red)' : '');
       return;
     }
     if (el) el.hidden = !live && !monthD.length && !late && !next7 && !toReview;
@@ -511,7 +576,7 @@
     const owner = userById(p.owner);
     const periodLbl = p.scope_mode === 'package' ? 'no pacote' : `em ${MONTHS[_month.getMonth()]}`;
     const money = _dealTxt(p);
-    const meta = [p.scope_mode === 'package' ? 'Pacote fechado' : 'Escopo mensal', money, p.end_date ? `até ${_fmt(p.end_date)}` : '']
+    const meta = [p.agency, p.scope_mode === 'package' ? 'Pacote fechado' : 'Escopo mensal', money, p.end_date ? `até ${_fmt(p.end_date)}` : '']
       .filter(Boolean).map(esc).join(' · ');
     const initials = owner ? owner.name.split(' ').filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase() : '';
     const tone = late ? 'late' : pr.target && pr.done >= pr.target ? 'done' : '';
@@ -536,6 +601,95 @@
         ${owner ? `<span class="ptn-owner" title="Responsável: ${esc(owner.name)}">${esc(initials)}</span>` : ''}
       </div>
     </button>`;
+  }
+
+  // ── ENTREGAS (tabela) ──
+  function _dRows(list) {
+    const ids = new Set(list.map(p => p.id));
+    return L('partnerDeliveries').filter(d => ids.has(d.partner_id)
+      && (_dAll || inMonth(d.due_date, _month))
+      && (!_dKind || d.kind === _dKind)
+      && (!_dSt || dStatus(d) === _dSt));
+  }
+  window._ptnDFilter = (k, v) => { if (k === 'kind') _dKind = v; else if (k === 'st') _dSt = v; else if (k === 'all') _dAll = v; _dSel.clear(); _render(); };
+  window._ptnDPick = (id, on) => { if (on) _dSel.add(id); else _dSel.delete(id); _dBulkBar(); };
+  window._ptnDPickAll = (on) => {
+    document.querySelectorAll('.ptn-dtable tbody input[type=checkbox]').forEach(cb => { cb.checked = on; if (on) _dSel.add(cb.value); else _dSel.delete(cb.value); });
+    _dBulkBar();
+  };
+  function _dBulkBar() {
+    const b = document.getElementById('ptn-dbulk'); if (!b) return;
+    b.hidden = !_dSel.size;
+    const n = b.querySelector('b'); if (n) n.textContent = `${_dSel.size} selecionada${_dSel.size > 1 ? 's' : ''}`;
+  }
+  window._ptnDBulk = async (status) => {
+    const ids = [..._dSel]; if (!ids.length) return;
+    try {
+      for (const id of ids) {
+        const cur = L('partnerDeliveries').find(x => x.id === id);
+        if (cur && cur.status !== status) await _upd('partner_deliveries', id, _statusPatch(cur, status));
+      }
+      _dSel.clear(); toast(`${ids.length} entrega${ids.length > 1 ? 's' : ''} atualizada${ids.length > 1 ? 's' : ''}`, 's'); _render();
+    } catch (e) { _err(e); }
+  };
+  window._ptnDExport = () => {
+    const rows = _dRows(_filtered()).sort((a, b) => String(a.due_date).localeCompare(String(b.due_date)));
+    const keys = ['timing', 'duration_min', 'avg_viewers', 'peak_viewers', 'hours_watched', 'lband_hours', 'exhibitions', 'screens', 'reach', 'interactions', 'replies', 'saves'];
+    const head = ['Data', 'Publicada', 'Parceiro', 'Formato', 'Plataforma', 'Título', 'Status', 'Link', 'Comprovante', 'Views', 'Curtidas', 'Comentários', 'Compart.', 'Cliques', ...keys, 'Observações'];
+    const q = (v) => { const t = String(v ?? ''); return /[;"\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
+    const lines = rows.map(d => [d.due_date, d.delivered_at ? _iso(new Date(d.delivered_at)) : '', partnerById(d.partner_id)?.name, kindOf(d.kind).label, d.platform, d.title, D_STATUS[dStatus(d)].label, d.link, d.proof_url,
+      d.views, d.likes, d.comments, d.shares, d.clicks, ...keys.map(k => d.metrics?.[k]), d.notes].map(q).join(';'));
+    const blob = new Blob(['﻿' + [head.join(';'), ...lines].join('\n')], { type: 'text/csv;charset=utf-8' });
+    const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
+    a.download = `entregas-${(productById(_product)?.name || 'produto').toLowerCase()}-${_dAll ? 'tudo' : _iso(_month).slice(0, 7)}.csv`;
+    a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
+  };
+  function _deliveriesHTML(list) {
+    if (!list.length) return _listHTML(list);
+    const rows = _dRows(list).sort((a, b) => String(b.due_date || '').localeCompare(String(a.due_date || '')) || String(partnerById(a.partner_id)?.name).localeCompare(String(partnerById(b.partner_id)?.name)));
+    const kinds = KINDS.filter(k => L('partnerDeliveries').some(d => d.kind === k.id));
+    const n = (v) => v == null || v === '' || !Number(v) ? '<span class="dim">—</span>' : _int(v);
+    const body = rows.map(d => {
+      const p = partnerById(d.partner_id); const k = kindOf(d.kind); const st = dStatus(d); const m = d.metrics || {};
+      const live = d.kind === 'live' || d.kind === 'lband';
+      return `<tr class="${_dSel.has(d.id) ? 'sel' : ''}">
+        <td class="chk"><input type="checkbox" value="${d.id}" ${_dSel.has(d.id) ? 'checked' : ''} onchange="window._ptnDPick(this.value, this.checked)" aria-label="Selecionar"></td>
+        <td class="num ${st === 'late' ? 'late' : ''}">${_fmt(d.due_date)}</td>
+        <td><button class="ptn-link" onclick="window._ptnOpen('${d.partner_id}')">${esc(p?.name || '?')}</button>${p?.agency ? `<div class="ptn-td-sub">${esc(p.agency)}</div>` : ''}</td>
+        <td><button class="ptn-dkind" onclick="window._ptnOpenDelivery('${d.id}')"><i data-lucide="${k.icon}"></i><span>${esc(k.label)}<em>${esc(d.platform || '')}</em></span></button></td>
+        <td class="ptn-dtitle"><button class="ptn-link sub" onclick="window._ptnOpenDelivery('${d.id}')">${esc(d.title || 'Sem título')}</button>${m.timing ? `<div class="ptn-td-sub">no minuto ${esc(m.timing)}</div>` : ''}</td>
+        <td class="num">${n(d.views)}</td>
+        <td class="num">${live ? n(m.avg_viewers) : n(m.reach)}</td>
+        <td class="num">${live ? n(m.peak_viewers) : n(m.interactions)}</td>
+        <td class="num">${live ? n(m.hours_watched) : n(d.clicks)}</td>
+        <td class="ptn-dlinks">${d.link ? `<a href="${esc(d.link)}" target="_blank" rel="noopener" title="Abrir entrega"><i data-lucide="external-link"></i></a>` : ''}${d.proof_url ? `<a href="${esc(d.proof_url)}" target="_blank" rel="noopener" title="Comprovante"><i data-lucide="paperclip"></i></a>` : ''}</td>
+        <td><select class="ptn-status-sel" style="--c:${D_STATUS[st].color}" onchange="window._ptnSetDeliveryStatus('${d.id}', this.value)" aria-label="Status">
+          ${['planned', 'delivered', 'approved', 'rejected'].map(k2 => `<option value="${k2}" ${d.status === k2 ? 'selected' : ''}>${k2 === 'planned' && st === 'late' ? 'Atrasada' : D_STATUS[k2].label}</option>`).join('')}</select></td>
+      </tr>`;
+    }).join('');
+    const opt = (v, l, cur) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${l}</option>`;
+    return `<div class="ptn-dfilters">
+        <div class="ptn-seg sm" role="tablist" aria-label="Período">
+          <button class="${_dAll ? '' : 'on'}" onclick="window._ptnDFilter('all', false)">${_monthLabel(_month)}</button>
+          <button class="${_dAll ? 'on' : ''}" onclick="window._ptnDFilter('all', true)">Todo o período</button></div>
+        <select class="ptn-ctl" onchange="window._ptnDFilter('kind', this.value)" aria-label="Formato">${opt('', 'Todos os formatos', _dKind)}${kinds.map(k => opt(k.id, k.label, _dKind)).join('')}</select>
+        <select class="ptn-ctl" onchange="window._ptnDFilter('st', this.value)" aria-label="Status">${opt('', 'Todos os status', _dSt)}${['planned', 'late', 'delivered', 'approved', 'rejected'].map(k => opt(k, D_STATUS[k].label, _dSt)).join('')}</select>
+        <span class="ptn-dcount">${rows.length} entrega${rows.length === 1 ? '' : 's'}</span>
+        <button class="btn btn-outline" onclick="window._ptnDExport()" ${rows.length ? '' : 'disabled'}><i data-lucide="download"></i> Exportar CSV</button>
+        <button class="btn btn-theme" onclick="window._ptnNewDelivery()"><i data-lucide="plus"></i> Entrega</button>
+      </div>
+      <div class="ptn-dbulk" id="ptn-dbulk" ${_dSel.size ? '' : 'hidden'}><b>${_dSel.size} selecionadas</b>
+        <button class="btn btn-outline" onclick="window._ptnDBulk('approved')"><i data-lucide="badge-check"></i> Aprovar</button>
+        <button class="btn btn-outline" onclick="window._ptnDBulk('rejected')"><i data-lucide="rotate-ccw"></i> Pedir para refazer</button>
+        <button class="btn btn-ghost" onclick="window._ptnDPickAll(false)">Limpar seleção</button></div>
+      ${rows.length ? `<div class="tbl-wrap"><table class="ptn-table ptn-dtable">
+        <thead><tr><th class="chk"><input type="checkbox" onchange="window._ptnDPickAll(this.checked)" aria-label="Selecionar todas"></th>
+          <th class="num">Data</th><th>Parceiro</th><th>Formato</th><th>Entrega</th>
+          <th class="num">Views / impr.</th><th class="num" title="Live: média de viewers · Story/post: alcance">Média · alcance</th>
+          <th class="num" title="Live: pico de viewers · Story/post: interações">Pico · interações</th>
+          <th class="num" title="Live: horas assistidas · Story/post: cliques e toques no link">Horas · cliques</th><th></th><th>Status</th></tr></thead>
+        <tbody>${body}</tbody></table></div>`
+        : `<div class="empty"><i data-lucide="list-video"></i><p>Nenhuma entrega com esses filtros${_dAll ? '' : ` em ${_monthLabel(_month)}`}.</p></div>`}`;
   }
 
   // ── CALENDÁRIO ──
@@ -584,7 +738,7 @@
     return `<div class="ptn-row" onclick="window._ptnOpenDelivery('${d.id}')">
       <span class="ptn-row-date ${s === 'late' ? 'late' : ''}">${_fmt(d.due_date)}</span>
       <span class="ptn-row-kind"><i data-lucide="${k.icon}"></i>${esc(k.label)}${d.platform ? ` <em>${esc(d.platform)}</em>` : ''}</span>
-      <span class="ptn-row-title">${showPartner ? `<b>${esc(p?.name)}</b>${d.title ? ' · ' : ''}` : ''}${esc(d.title || '')}</span>
+      <span class="ptn-row-title"><span>${showPartner ? `<b>${esc(p?.name)}</b>${d.title ? ' · ' : ''}` : ''}${esc(d.title || '')}</span>${_metricLine(d) ? `<small>${esc(_metricLine(d))}</small>` : ''}</span>
       ${d.link ? `<a class="ptn-row-link" href="${esc(d.link)}" target="_blank" rel="noopener" onclick="event.stopPropagation()" title="Abrir link"><i data-lucide="external-link"></i></a>` : '<span class="ptn-row-link"></span>'}
       <select class="ptn-status-sel" style="--c:${D_STATUS[s].color}" onclick="event.stopPropagation()" onchange="window._ptnSetDeliveryStatus('${d.id}', this.value)">
         ${['planned', 'delivered', 'approved', 'rejected'].map(k2 => `<option value="${k2}" ${d.status === k2 ? 'selected' : ''}>${k2 === 'planned' && s === 'late' ? 'Atrasada' : D_STATUS[k2].label}</option>`).join('')}
@@ -592,13 +746,18 @@
     </div>`;
   }
 
-  window._ptnSetDeliveryStatus = async (id, status) => {
+  // Carimbos de entrega/aprovação conforme o status novo
+  function _statusPatch(cur, status) {
     const patch = { status };
-    if (status === 'delivered' || status === 'approved') {
-      const cur = L('partnerDeliveries').find(x => x.id === id);
-      if (!cur?.delivered_at) patch.delivered_at = new Date().toISOString();
-    } else if (status === 'planned') patch.delivered_at = null;
-    try { await _upd('partner_deliveries', id, patch); _afterChange(); }
+    if (status === 'delivered' || status === 'approved') { if (!cur?.delivered_at) patch.delivered_at = new Date().toISOString(); }
+    else if (status === 'planned') patch.delivered_at = null;
+    if (status === 'approved') { if (cur?.status !== 'approved') { patch.approved_at = new Date().toISOString(); patch.approved_by = STATE.user?.id || null; } }
+    else { patch.approved_at = null; patch.approved_by = null; }
+    return patch;
+  }
+  window._ptnSetDeliveryStatus = async (id, status) => {
+    const cur = L('partnerDeliveries').find(x => x.id === id);
+    try { await _upd('partner_deliveries', id, _statusPatch(cur, status)); _afterChange(); }
     catch (e) { _err(e); }
   };
 
@@ -719,6 +878,7 @@
         <div class="ff"><label>${isPkg ? 'Prazo final' : 'Fim do contrato'}</label><input type="date" class="fi" value="${esc(p.end_date || '')}" ${upd('end_date')}></div>
         <div class="ff"><label>Contrato</label><select class="fi" ${upd('contract_status')}>${opt([['', '—'], ['draft', 'Em elaboração'], ['sent', 'Enviado para assinatura'], ['signed', 'Assinado']], p.contract_status || '')}</select></div>
         <div class="ff"><label>Cupom (código de indicação)</label><input class="fi" placeholder="ex.: CRIS" value="${esc(p.ref_code || '')}" onchange="window._ptnField('ref_code', this.value.trim().toUpperCase())"></div>
+        <div class="ff"><label>Agência</label><input class="fi" placeholder="ex.: KR3W" value="${esc(p.agency || '')}" onchange="window._ptnField('agency', this.value.trim())"></div>
         <div class="ff"><label>Link (utm_content)</label><input class="fi" placeholder="ex.: fontinnele" value="${esc(p.utm_content || '')}" onchange="window._ptnField('utm_content', this.value.trim())"></div>
         <div class="ff ptn-d-wide"><label>Link do contrato${p.contract_url ? ` · <a href="${esc(p.contract_url)}" target="_blank" rel="noopener">abrir</a>` : ''}</label><input type="url" class="fi" placeholder="https://..." value="${esc(p.contract_url || '')}" ${upd('contract_url')}></div>
       </div>
@@ -875,6 +1035,16 @@
     const d = L('partnerDeliveries').find(x => x.id === id);
     if (d) _deliveryModal(d, false);
   };
+  // Bloco de desempenho: colunas comuns + detalhe do formato (redesenha ao trocar o formato)
+  function _metricsFormHTML(kind, d) {
+    const m = d.metrics || {};
+    const common = (kind === 'story' ? ['views', 'clicks', 'comments', 'shares', 'likes'] : kind === 'live' || kind === 'lband' ? ['views', 'clicks', 'comments', 'likes'] : CONTENT_FIELDS.map(f => f.id));
+    const inp = (id, label, val, extra = {}) => `<div class="ff"><label>${esc(label)}</label>
+      <input ${extra.text ? 'type="text"' : 'type="number" min="0" step="any"'} class="fi" id="ptn-e-${extra.m ? 'm-' : ''}${id}" value="${esc(val ?? '')}" placeholder="${esc(extra.ph || '—')}"></div>`;
+    const det = metricsOf(kind);
+    return `<div class="ptn-metrics">${common.map(id => inp(id, fieldLabel(kind, id), d[id])).join('')}</div>
+      ${det.length ? `<div class="ptn-metrics" style="margin-top:10px">${det.map(f => inp(f.id, f.label, m[f.id], { m: true, text: f.text, ph: f.ph })).join('')}</div>` : ''}`;
+  }
   function _deliveryModal(d, isNew) {
     const backTo = document.getElementById('ptn-detail') ? _detailId : null;
     const prodId = d.partner_id ? partnerById(d.partner_id)?.product_id : _product;
@@ -883,25 +1053,30 @@
     const pid = d.partner_id || (backTo || (_filtered()[0] || live[0]).id);
     const scopeOpts = (id) => scopeOf(id).map(s => `<option value="${s.id}" ${d.scope_id === s.id ? 'selected' : ''}>${esc(kindOf(s.kind).label)}${s.platform ? ' · ' + esc(s.platform) : ''}</option>`).join('');
     const statusOpts = ['planned', 'delivered', 'approved', 'rejected'].map(k => `<option value="${k}" ${d.status === k ? 'selected' : ''}>${D_STATUS[k].label}</option>`).join('');
-    window.__ptnDeliveryCtx = { id: d.id || null, backTo };
+    const kind = d.kind || 'reel';
+    const pubDate = d.delivered_at ? _iso(new Date(d.delivered_at)) : '';
+    const approver = d.approved_by ? userById(d.approved_by) : null;
+    window.__ptnDeliveryCtx = { id: d.id || null, backTo, metrics: d.metrics || {}, row: d };
     openModal(isNew ? 'Nova entrega' : 'Entrega', `
       <div class="ptn-d-grid">
         <div class="ff" style="grid-column:1/-1"><label>Parceiro</label>
           <select class="fi" id="ptn-e-partner" ${isNew ? '' : 'disabled'} onchange="window._ptnDeliveryPartner(this.value)">
             ${live.map(p => `<option value="${p.id}" ${p.id === pid ? 'selected' : ''}>${esc(p.name)}</option>`).join('')}</select></div>
         <div class="ff"><label>Item do escopo</label><select class="fi" id="ptn-e-scope" onchange="window._ptnDeliveryScope(this.value)"><option value="">Avulsa (fora do escopo)</option>${scopeOpts(pid)}</select></div>
-        <div class="ff"><label>Data prevista</label><input type="date" class="fi" id="ptn-e-due" value="${esc(d.due_date || '')}"></div>
-        <div class="ff"><label>Formato</label><select class="fi" id="ptn-e-kind">${KINDS.map(k => `<option value="${k.id}" ${d.kind === k.id ? 'selected' : ''}>${k.label}</option>`).join('')}</select></div>
+        <div class="ff"><label>Status</label><select class="fi" id="ptn-e-status">${statusOpts}</select></div>
+        <div class="ff"><label>Formato</label><select class="fi" id="ptn-e-kind" onchange="window._ptnDeliveryKind(this.value)">${KINDS.map(k => `<option value="${k.id}" ${kind === k.id ? 'selected' : ''}>${k.label}</option>`).join('')}</select></div>
         <div class="ff"><label>Plataforma</label><select class="fi" id="ptn-e-plat"><option value="">—</option>${PLATFORMS.map(x => `<option ${d.platform === x ? 'selected' : ''}>${x}</option>`).join('')}</select></div>
         <div class="ff" style="grid-column:1/-1"><label>Título / pauta</label><input class="fi" id="ptn-e-title" value="${esc(d.title || '')}" placeholder="Ex.: Abrindo 3 packs Holo ao vivo"></div>
-        <div class="ff"><label>Status</label><select class="fi" id="ptn-e-status">${statusOpts}</select></div>
-        <div class="ff"><label>Link da entrega</label><input class="fi" id="ptn-e-link" value="${esc(d.link || '')}" placeholder="https://instagram.com/reel/..."></div>
+        <div class="ff"><label>Data prevista</label><input type="date" class="fi" id="ptn-e-due" value="${esc(d.due_date || '')}"></div>
+        <div class="ff"><label>Publicada em</label><input type="date" class="fi" id="ptn-e-pub" value="${esc(pubDate)}"></div>
+        <div class="ff"><label>Link da entrega${d.link ? ` · <a href="${esc(d.link)}" target="_blank" rel="noopener">abrir</a>` : ''}</label><input class="fi" id="ptn-e-link" value="${esc(d.link || '')}" placeholder="https://..."></div>
+        <div class="ff"><label>Comprovante (print, pasta, relatório)${d.proof_url ? ` · <a href="${esc(d.proof_url)}" target="_blank" rel="noopener">abrir</a>` : ''}</label><input class="fi" id="ptn-e-proof" value="${esc(d.proof_url || '')}" placeholder="https://drive.google.com/..."></div>
         <div class="ff" style="grid-column:1/-1"><label>Observações</label><textarea class="fi" id="ptn-e-notes" rows="2">${esc(d.notes || '')}</textarea></div>
       </div>
+      ${d.status === 'approved' && d.approved_at ? `<div class="ptn-deal"><i data-lucide="badge-check"></i>Aprovada em ${_fmt(_iso(new Date(d.approved_at)))}${approver ? ` por ${esc(approver.name.split(' ')[0])}` : ''}</div>` : ''}
       <div class="ptn-d-sec" style="margin-top:6px">
         <div class="ptn-d-sec-hdr"><span>Desempenho do conteúdo</span></div>
-        <div class="ptn-metrics">${CONTENT_FIELDS.map(f => `<div class="ff"><label>${f.label}</label>
-          <input type="number" min="0" step="1" class="fi" id="ptn-e-${f.id}" value="${d[f.id] ?? ''}" placeholder="—"></div>`).join('')}</div>
+        <div id="ptn-e-metrics">${_metricsFormHTML(kind, d)}</div>
       </div>`,
       `${isNew ? '' : `<button class="btn btn-ghost ptn-danger" onclick="window._ptnDeliveryDelete()"><i data-lucide="trash-2"></i> Excluir</button>`}
        <button class="btn btn-ghost" onclick="window._ptnDeliveryClose()">Cancelar</button>
@@ -909,6 +1084,23 @@
     lucide.createIcons();
     if (isNew && !d.kind) window._ptnDeliveryScope(document.getElementById('ptn-e-scope').value);
   }
+  // Lê o que está digitado no bloco de desempenho (para não perder ao trocar o formato)
+  function _readMetricsForm() {
+    const v = (id) => document.getElementById(id)?.value;
+    const row = {}; CONTENT_FIELDS.forEach(f => { const x = v('ptn-e-' + f.id); if (x !== undefined) row[f.id] = x === '' ? null : Math.max(0, Math.round(Number(x)) || 0); });
+    const metrics = { ...(window.__ptnDeliveryCtx?.metrics || {}) };
+    document.querySelectorAll('#ptn-e-metrics [id^="ptn-e-m-"]').forEach(el => {
+      const k = el.id.slice(8); const x = el.value.trim();
+      if (x === '') delete metrics[k]; else metrics[k] = el.type === 'number' ? Math.max(0, Number(x) || 0) : x;
+    });
+    return { row, metrics };
+  }
+  window._ptnDeliveryKind = (kind) => {
+    const box = document.getElementById('ptn-e-metrics'); if (!box) return;
+    const { row, metrics } = _readMetricsForm();
+    window.__ptnDeliveryCtx.metrics = metrics;
+    box.innerHTML = _metricsFormHTML(kind, { ...row, metrics });
+  };
   window._ptnDeliveryPartner = (pid) => {
     const sel = document.getElementById('ptn-e-scope');
     sel.innerHTML = '<option value="">Avulsa (fora do escopo)</option>' + scopeOf(pid).map(s => `<option value="${s.id}">${esc(kindOf(s.kind).label)}${s.platform ? ' · ' + esc(s.platform) : ''}</option>`).join('');
@@ -918,6 +1110,7 @@
     if (!s) return;
     document.getElementById('ptn-e-kind').value = s.kind;
     document.getElementById('ptn-e-plat').value = s.platform || '';
+    window._ptnDeliveryKind(s.kind);
   };
   window._ptnDeliveryClose = () => {
     const back = window.__ptnDeliveryCtx?.backTo;
@@ -931,17 +1124,23 @@
     const p = partnerById(pid);
     const due = g('ptn-e-due') || null;
     const status = g('ptn-e-status');
-    const payload = {
-      scope_id: g('ptn-e-scope') || null, kind: g('ptn-e-kind'), platform: g('ptn-e-plat') || null,
-      title: g('ptn-e-title').trim() || null, due_date: due, status, link: g('ptn-e-link').trim() || null,
-      notes: g('ptn-e-notes').trim() || null,
-      ...Object.fromEntries(CONTENT_FIELDS.map(f => { const v = g('ptn-e-' + f.id); return [f.id, v === '' ? null : Math.max(0, Math.round(Number(v)) || 0)]; })),
-      period: p?.scope_mode === 'monthly' && due ? _iso(_monthStart(_parse(due))) : null,
-    };
-    if (payload.link && !/^https?:\/\//i.test(payload.link)) payload.link = 'https://' + payload.link;
+    const kind = g('ptn-e-kind');
+    const { row, metrics } = _readMetricsForm();
+    // Só guarda métricas que existem no formato escolhido
+    const allowed = new Set(metricsOf(kind).map(f => f.id));
+    Object.keys(metrics).forEach(k => { if (!allowed.has(k)) delete metrics[k]; });
+    const fixUrl = (u) => (u && !/^https?:\/\//i.test(u) ? 'https://' + u : u) || null;
     const cur = ctx.id ? L('partnerDeliveries').find(x => x.id === ctx.id) : null;
-    if ((status === 'delivered' || status === 'approved') && !cur?.delivered_at) payload.delivered_at = new Date().toISOString();
-    if (status === 'planned') payload.delivered_at = null;
+    const payload = {
+      scope_id: g('ptn-e-scope') || null, kind, platform: g('ptn-e-plat') || null,
+      title: g('ptn-e-title').trim() || null, due_date: due, link: fixUrl(g('ptn-e-link').trim()),
+      proof_url: fixUrl(g('ptn-e-proof').trim()),
+      notes: g('ptn-e-notes').trim() || null, ...row, metrics,
+      period: p?.scope_mode === 'monthly' && due ? _iso(_monthStart(_parse(due))) : null,
+      ..._statusPatch(cur, status),
+    };
+    const pub = g('ptn-e-pub');
+    if (pub && status !== 'planned') payload.delivered_at = `${pub}T12:00:00-03:00`;
     try {
       if (ctx.id) await _upd('partner_deliveries', ctx.id, payload);
       else await _ins('partner_deliveries', { ...payload, partner_id: pid, created_by: STATE.user?.id || null });
