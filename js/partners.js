@@ -808,7 +808,7 @@
     if (loose.length) groups.push({ icon: 'sparkles', label: 'Avulsas (fora do escopo)', done: loose.filter(isDone).length, qty: 0, items: loose });
     return groups.map(g => {
       const pct = g.qty ? Math.min(100, Math.round(g.done / g.qty * 100)) : 0;
-      return `<details class="ptn-grp" ${g.items.length ? 'open' : ''}>
+      return `<details class="ptn-grp">
         <summary>
           <i data-lucide="${g.icon}"></i>
           <span class="ptn-grp-name">${esc(g.label)}${g.note ? `<em>${esc(String(g.note).replace(/ · contrato .*/, ''))}</em>` : ''}</span>
