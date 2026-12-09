@@ -109,9 +109,7 @@
   let _detailTab = 'entregas'; // aba do parceiro: 'entregas' | 'escopo'
   // Visão Entregas (tabela de todas as entregas do produto)
   let _dKind = '';           // formato
-  let _dSt = '';             // status ('' = todos; 'late' = atrasadas)
-  let _dAll = false;         // true = todo o período; false = mês do seletor
-  const _dSel = new Set();   // entregas marcadas para ação em massa
+  let _dSt = '';             // situação do parceiro ('' | none | going | full | review | late)
 
   // ── Utilidades ──
   const esc = (s) => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' })[c]);
@@ -151,7 +149,10 @@
       const mine = delivs.filter(d => d.scope_id ? d.scope_id === s.id : (d.kind === s.kind && (d.platform || '') === (s.platform || '')));
       return { s, done: mine.filter(isDone).length, planned: mine.length };
     });
-    return { target, done, planned: delivs.length, rows };
+    // % do escopo = média dos itens (cada item pesa igual; 30 h de L-Band não
+    // valem 30 entregas contra 8 stories)
+    const pct = rows.length ? Math.round(rows.reduce((n, r) => n + Math.min(1, r.s.qty ? r.done / r.s.qty : 0), 0) / rows.length * 100) : 0;
+    return { target, done, planned: delivs.length, rows, pct };
   }
 
   // ── Dados ──
@@ -204,7 +205,7 @@
         <div class="ptn-toolbar">
           <div class="ptn-seg" role="tablist" aria-label="Visão">
             <button data-v="list" class="${_view === 'list' ? 'on' : ''}" onclick="window._ptnView('list')"><i data-lucide="layout-grid"></i> Parceiros</button>
-            <button data-v="deliveries" class="${_view === 'deliveries' ? 'on' : ''}" onclick="window._ptnView('deliveries')"><i data-lucide="list-video"></i> Entregas</button>
+            <button data-v="deliveries" class="${_view === 'deliveries' ? 'on' : ''}" onclick="window._ptnView('deliveries')"><i data-lucide="user-check"></i> Entregas</button>
             <button data-v="calendar" class=""${_view === 'calendar' ? 'on' : ''}" onclick="window._ptnView('calendar')"><i data-lucide="calendar-days"></i> Calendário</button>
             <button data-v="results" class="${_view === 'results' ? 'on' : ''}" onclick="window._ptnView('results')"><i data-lucide="chart-no-axes-combined"></i> Resultados</button>
           </div>
@@ -321,16 +322,17 @@
       return;
     }
     if (el && _view === 'deliveries') {
-      const rows = _dRows(list);
-      const done = rows.filter(isDone);
-      const sum = (k) => done.reduce((n, d) => n + (Number(d[k]) || 0), 0);
-      const hw = done.reduce((n, d) => n + (Number(d.metrics?.hours_watched) || 0), 0);
+      const st = list.map(_profileStats);
+      const withScope = st.filter(x => x.pr.target);
+      const avg = withScope.length ? Math.round(withScope.reduce((n, x) => n + x.pct, 0) / withScope.length) : null;
+      const done = st.reduce((n, x) => n + x.done, 0);
+      const views = st.reduce((n, x) => n + x.views, 0), clicks = st.reduce((n, x) => n + x.clicks, 0);
       el.hidden = false;
       el.innerHTML =
-        kpi('list-checks', 'Entregues', `${done.length}/${rows.length}`, `${rows.filter(d => d.status === 'approved').length} aprovadas · ${rows.filter(d => d.status === 'delivered').length} a aprovar`) +
-        kpi('eye', 'Views e impressões', _compact(sum('views')), hw ? `${_compact(hw)} h assistidas nas lives` : 'soma das entregas feitas') +
-        kpi('mouse-pointer-click', 'Cliques e toques', _int(sum('clicks')), 'no link das entregas') +
-        kpi('alarm-clock', 'Atrasadas', rows.filter(d => dStatus(d) === 'late').length, 'previstas com data vencida', rows.some(d => dStatus(d) === 'late') ? 'var(--red)' : '');
+        kpi('gauge', 'Escopo cumprido', avg == null ? '—' : `${avg}%`, `média dos parceiros · ${done} entregas feitas`) +
+        kpi('users', 'Com entrega', `${st.filter(x => x.done).length}/${list.length}`, `${st.filter(x => x.pr.target && x.pct >= 100).length} completaram o escopo`) +
+        kpi('eye', 'Views e impressões', _compact(views), `${_int(clicks)} cliques e toques no link`) +
+        kpi('badge-check', 'A aprovar', st.reduce((n, x) => n + x.toApprove, 0), `${st.reduce((n, x) => n + x.late, 0)} atrasada(s)`);
       return;
     }
     if (el) el.hidden = !live && !monthD.length && !late && !next7 && !toReview;
@@ -569,7 +571,7 @@
   function _cardHTML(p) {
     const st = P_STATUS[p.status] || P_STATUS.active;
     const pr = _progress(p, _month);
-    const pct = pr.target ? Math.min(100, Math.round(pr.done / pr.target * 100)) : 0;
+    const pct = pr.pct;
     const all = delivsOf(p.id);
     const late = all.filter(d => dStatus(d) === 'late').length;
     const next = all.filter(d => d.status === 'planned' && d.due_date >= _today()).sort((a, b) => a.due_date.localeCompare(b.due_date))[0];
@@ -590,7 +592,7 @@
       </div>
       ${pr.target ? `
         <div>
-          <div class="ptn-prog-lbl"><span>${pr.done} de ${pr.target} entregas ${periodLbl}</span><strong>${pct}%</strong></div>
+          <div class="ptn-prog-lbl"><span>${pr.done} entrega${pr.done === 1 ? '' : 's'} ${periodLbl}</span><strong>${pct}%</strong></div>
           <div class="ptn-bar ${pct >= 100 ? 'full' : ''}"><i style="width:${pct}%"></i></div>
         </div>
         <div class="ptn-scope-mini">${pr.rows.map(r => `<span class="${r.done >= r.s.qty ? 'ok' : ''}"><i data-lucide="${kindOf(r.s.kind).icon}"></i>${esc(kindOf(r.s.kind).label)}${r.s.platform ? ' · ' + esc(r.s.platform) : ''} <b>${r.done}/${r.s.qty}</b></span>`).join('')}</div>`
@@ -603,93 +605,81 @@
     </button>`;
   }
 
-  // ── ENTREGAS (tabela) ──
+  // ── ENTREGAS (acompanhamento por influenciador) ──
+  // Uma linha por parceiro com o progresso do escopo; o detalhe de cada
+  // entrega fica no perfil (modal do parceiro).
   function _dRows(list) {
     const ids = new Set(list.map(p => p.id));
-    return L('partnerDeliveries').filter(d => ids.has(d.partner_id)
-      && (_dAll || inMonth(d.due_date, _month))
-      && (!_dKind || d.kind === _dKind)
-      && (!_dSt || dStatus(d) === _dSt));
+    return L('partnerDeliveries').filter(d => ids.has(d.partner_id) && (!_dKind || d.kind === _dKind));
   }
-  window._ptnDFilter = (k, v) => { if (k === 'kind') _dKind = v; else if (k === 'st') _dSt = v; else if (k === 'all') _dAll = v; _dSel.clear(); _render(); };
-  window._ptnDPick = (id, on) => { if (on) _dSel.add(id); else _dSel.delete(id); _dBulkBar(); };
-  window._ptnDPickAll = (on) => {
-    document.querySelectorAll('.ptn-dtable tbody input[type=checkbox]').forEach(cb => { cb.checked = on; if (on) _dSel.add(cb.value); else _dSel.delete(cb.value); });
-    _dBulkBar();
-  };
-  function _dBulkBar() {
-    const b = document.getElementById('ptn-dbulk'); if (!b) return;
-    b.hidden = !_dSel.size;
-    const n = b.querySelector('b'); if (n) n.textContent = `${_dSel.size} selecionada${_dSel.size > 1 ? 's' : ''}`;
-  }
-  window._ptnDBulk = async (status) => {
-    const ids = [..._dSel]; if (!ids.length) return;
-    try {
-      for (const id of ids) {
-        const cur = L('partnerDeliveries').find(x => x.id === id);
-        if (cur && cur.status !== status) await _upd('partner_deliveries', id, _statusPatch(cur, status));
-      }
-      _dSel.clear(); toast(`${ids.length} entrega${ids.length > 1 ? 's' : ''} atualizada${ids.length > 1 ? 's' : ''}`, 's'); _render();
-    } catch (e) { _err(e); }
-  };
+  window._ptnDFilter = (k, v) => { if (k === 'kind') _dKind = v; else if (k === 'st') _dSt = v; _render(); };
   window._ptnDExport = () => {
-    const rows = _dRows(_filtered()).sort((a, b) => String(a.due_date).localeCompare(String(b.due_date)));
+    const rows = _dRows(_filtered()).sort((a, b) => String(partnerById(a.partner_id)?.name).localeCompare(String(partnerById(b.partner_id)?.name)) || String(a.due_date).localeCompare(String(b.due_date)));
     const keys = ['timing', 'duration_min', 'avg_viewers', 'peak_viewers', 'hours_watched', 'lband_hours', 'exhibitions', 'screens', 'reach', 'interactions', 'replies', 'saves'];
-    const head = ['Data', 'Publicada', 'Parceiro', 'Formato', 'Plataforma', 'Título', 'Status', 'Link', 'Comprovante', 'Views', 'Curtidas', 'Comentários', 'Compart.', 'Cliques', ...keys, 'Observações'];
+    const head = ['Data', 'Publicada', 'Parceiro', 'Agência', 'Formato', 'Plataforma', 'Título', 'Status', 'Link', 'Comprovante', 'Views', 'Curtidas', 'Comentários', 'Compart.', 'Cliques', ...keys, 'Observações'];
     const q = (v) => { const t = String(v ?? ''); return /[;"\n]/.test(t) ? `"${t.replace(/"/g, '""')}"` : t; };
-    const lines = rows.map(d => [d.due_date, d.delivered_at ? _iso(new Date(d.delivered_at)) : '', partnerById(d.partner_id)?.name, kindOf(d.kind).label, d.platform, d.title, D_STATUS[dStatus(d)].label, d.link, d.proof_url,
-      d.views, d.likes, d.comments, d.shares, d.clicks, ...keys.map(k => d.metrics?.[k]), d.notes].map(q).join(';'));
+    const lines = rows.map(d => { const p = partnerById(d.partner_id); return [d.due_date, d.delivered_at ? _iso(new Date(d.delivered_at)) : '', p?.name, p?.agency, kindOf(d.kind).label, d.platform, d.title, D_STATUS[dStatus(d)].label, d.link, d.proof_url,
+      d.views, d.likes, d.comments, d.shares, d.clicks, ...keys.map(k => d.metrics?.[k]), d.notes].map(q).join(';'); });
     const blob = new Blob(['﻿' + [head.join(';'), ...lines].join('\n')], { type: 'text/csv;charset=utf-8' });
     const a = document.createElement('a'); a.href = URL.createObjectURL(blob);
-    a.download = `entregas-${(productById(_product)?.name || 'produto').toLowerCase()}-${_dAll ? 'tudo' : _iso(_month).slice(0, 7)}.csv`;
+    a.download = `entregas-${(productById(_product)?.name || 'produto').toLowerCase()}.csv`;
     a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 2000);
   };
+  // Resumo de um parceiro para a linha de acompanhamento
+  function _profileStats(p) {
+    const pr = _progress(p, _month);
+    const all = _periodDelivs(p, _month);
+    const done = all.filter(isDone);
+    const pct = pr.pct;
+    const last = done.map(d => d.delivered_at ? _iso(new Date(d.delivered_at)) : d.due_date).filter(Boolean).sort().pop() || null;
+    return { pr, pct, done: done.length, toApprove: all.filter(d => d.status === 'delivered').length,
+      late: all.filter(d => dStatus(d) === 'late').length, last,
+      views: done.reduce((n, d) => n + (Number(d.views) || 0), 0),
+      clicks: done.reduce((n, d) => n + (Number(d.clicks) || 0), 0) };
+  }
   function _deliveriesHTML(list) {
     if (!list.length) return _listHTML(list);
-    const rows = _dRows(list).sort((a, b) => String(b.due_date || '').localeCompare(String(a.due_date || '')) || String(partnerById(a.partner_id)?.name).localeCompare(String(partnerById(b.partner_id)?.name)));
-    const kinds = KINDS.filter(k => L('partnerDeliveries').some(d => d.kind === k.id));
-    const n = (v) => v == null || v === '' || !Number(v) ? '<span class="dim">—</span>' : _int(v);
-    const body = rows.map(d => {
-      const p = partnerById(d.partner_id); const k = kindOf(d.kind); const st = dStatus(d); const m = d.metrics || {};
-      const live = d.kind === 'live' || d.kind === 'lband';
-      return `<tr class="${_dSel.has(d.id) ? 'sel' : ''}">
-        <td class="chk"><input type="checkbox" value="${d.id}" ${_dSel.has(d.id) ? 'checked' : ''} onchange="window._ptnDPick(this.value, this.checked)" aria-label="Selecionar"></td>
-        <td class="num ${st === 'late' ? 'late' : ''}">${_fmt(d.due_date)}</td>
-        <td><button class="ptn-link" onclick="window._ptnOpen('${d.partner_id}')">${esc(p?.name || '?')}</button>${p?.agency ? `<div class="ptn-td-sub">${esc(p.agency)}</div>` : ''}</td>
-        <td><button class="ptn-dkind" onclick="window._ptnOpenDelivery('${d.id}')"><i data-lucide="${k.icon}"></i><span>${esc(k.label)}<em>${esc(d.platform || '')}</em></span></button></td>
-        <td class="ptn-dtitle"><button class="ptn-link sub" onclick="window._ptnOpenDelivery('${d.id}')">${esc(d.title || 'Sem título')}</button>${m.timing ? `<div class="ptn-td-sub">no minuto ${esc(m.timing)}</div>` : ''}</td>
-        <td class="num">${n(d.views)}</td>
-        <td class="num">${live ? n(m.avg_viewers) : n(m.reach)}</td>
-        <td class="num">${live ? n(m.peak_viewers) : n(m.interactions)}</td>
-        <td class="num">${live ? n(m.hours_watched) : n(d.clicks)}</td>
-        <td class="ptn-dlinks">${d.link ? `<a href="${esc(d.link)}" target="_blank" rel="noopener" title="Abrir entrega"><i data-lucide="external-link"></i></a>` : ''}${d.proof_url ? `<a href="${esc(d.proof_url)}" target="_blank" rel="noopener" title="Comprovante"><i data-lucide="paperclip"></i></a>` : ''}</td>
-        <td><select class="ptn-status-sel" style="--c:${D_STATUS[st].color}" onchange="window._ptnSetDeliveryStatus('${d.id}', this.value)" aria-label="Status">
-          ${['planned', 'delivered', 'approved', 'rejected'].map(k2 => `<option value="${k2}" ${d.status === k2 ? 'selected' : ''}>${k2 === 'planned' && st === 'late' ? 'Atrasada' : D_STATUS[k2].label}</option>`).join('')}</select></td>
-      </tr>`;
-    }).join('');
-    const opt = (v, l, cur) => `<option value="${v}" ${cur === v ? 'selected' : ''}>${l}</option>`;
+    const rows = list.map(p => ({ p, s: _profileStats(p) }));
+    const groups = {
+      '': rows,
+      late: rows.filter(r => r.s.late),
+      review: rows.filter(r => r.s.toApprove),
+      none: rows.filter(r => r.s.pr.target && !r.s.done),
+      going: rows.filter(r => r.s.done && r.s.pct < 100),
+      full: rows.filter(r => r.s.pr.target && r.s.pct >= 100),
+    };
+    const shown = (groups[_dSt] || rows).sort((a, b) => (b.s.pct - a.s.pct) || (b.s.done - a.s.done) || a.p.name.localeCompare(b.p.name));
+    const chip = (k, label) => `<button class="${_dSt === k ? 'on' : ''}" onclick="window._ptnDFilter('st','${k}')">${label} <b>${groups[k].length}</b></button>`;
+    const isPkg = (p) => p.scope_mode === 'package';
+    const line = ({ p, s }) => {
+      const initials = p.name.split(/[\s_]+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+      const tone = s.late ? 'late' : s.pct >= 100 ? 'done' : s.done ? 'going' : 'none';
+      return `<button class="ptn-prof ${tone}" onclick="window._ptnOpen('${p.id}','entregas')">
+        <span class="ptn-prof-av">${esc(initials)}</span>
+        <span class="ptn-prof-id"><b>${esc(p.name)}</b><em>${esc([p.agency, isPkg(p) ? 'pacote' : MONTHS[_month.getMonth()]].filter(Boolean).join(' · '))}</em></span>
+        <span class="ptn-prof-prog">
+          ${s.pr.target ? `<span class="ptn-prof-pct"><b>${s.pct}%</b> do escopo · ${s.done} entrega${s.done === 1 ? '' : 's'}</span>
+          <span class="ptn-bar ${s.pct >= 100 ? 'full' : ''}"><i style="width:${s.pct}%"></i></span>` : '<span class="ptn-prof-pct">sem escopo</span>'}
+        </span>
+        <span class="ptn-prof-scope">${s.pr.rows.map(r => `<span class="${r.done >= r.s.qty ? 'ok' : r.done ? 'mid' : ''}" title="${esc(kindOf(r.s.kind).label)}${r.s.platform ? ' · ' + esc(r.s.platform) : ''}"><i data-lucide="${kindOf(r.s.kind).icon}"></i>${r.done}/${r.s.qty}</span>`).join('')}</span>
+        <span class="ptn-prof-meta">${s.views ? `<span title="Views e impressões das entregas"><i data-lucide="eye"></i>${_compact(s.views)}</span>` : ''}${s.clicks ? `<span title="Cliques e toques no link"><i data-lucide="mouse-pointer-click"></i>${_int(s.clicks)}</span>` : ''}</span>
+        <span class="ptn-prof-flags">
+          ${s.late ? `<span class="ptn-flag red">${s.late} atrasada${s.late > 1 ? 's' : ''}</span>` : ''}
+          ${s.toApprove ? `<span class="ptn-flag amber">${s.toApprove} a aprovar</span>` : ''}
+          <span class="ptn-prof-last">${s.last ? `última ${_fmt(s.last)}` : 'nenhuma entrega'}</span>
+        </span>
+        <i data-lucide="chevron-right" class="ptn-prof-go"></i>
+      </button>`;
+    };
     return `<div class="ptn-dfilters">
-        <div class="ptn-seg sm" role="tablist" aria-label="Período">
-          <button class="${_dAll ? '' : 'on'}" onclick="window._ptnDFilter('all', false)">${_monthLabel(_month)}</button>
-          <button class="${_dAll ? 'on' : ''}" onclick="window._ptnDFilter('all', true)">Todo o período</button></div>
-        <select class="ptn-ctl" onchange="window._ptnDFilter('kind', this.value)" aria-label="Formato">${opt('', 'Todos os formatos', _dKind)}${kinds.map(k => opt(k.id, k.label, _dKind)).join('')}</select>
-        <select class="ptn-ctl" onchange="window._ptnDFilter('st', this.value)" aria-label="Status">${opt('', 'Todos os status', _dSt)}${['planned', 'late', 'delivered', 'approved', 'rejected'].map(k => opt(k, D_STATUS[k].label, _dSt)).join('')}</select>
-        <span class="ptn-dcount">${rows.length} entrega${rows.length === 1 ? '' : 's'}</span>
-        <button class="btn btn-outline" onclick="window._ptnDExport()" ${rows.length ? '' : 'disabled'}><i data-lucide="download"></i> Exportar CSV</button>
-        <button class="btn btn-theme" onclick="window._ptnNewDelivery()"><i data-lucide="plus"></i> Entrega</button>
+        <div class="ptn-seg sm ptn-dchips" role="tablist" aria-label="Situação das entregas">
+          ${chip('', 'Todos')}${chip('none', 'Sem entrega')}${chip('going', 'Em andamento')}${chip('full', 'Completos')}${chip('review', 'A aprovar')}${chip('late', 'Atrasados')}
+        </div>
+        <button class="btn btn-outline" style="margin-left:auto" onclick="window._ptnDExport()"><i data-lucide="download"></i> Exportar CSV</button>
       </div>
-      <div class="ptn-dbulk" id="ptn-dbulk" ${_dSel.size ? '' : 'hidden'}><b>${_dSel.size} selecionadas</b>
-        <button class="btn btn-outline" onclick="window._ptnDBulk('approved')"><i data-lucide="badge-check"></i> Aprovar</button>
-        <button class="btn btn-outline" onclick="window._ptnDBulk('rejected')"><i data-lucide="rotate-ccw"></i> Pedir para refazer</button>
-        <button class="btn btn-ghost" onclick="window._ptnDPickAll(false)">Limpar seleção</button></div>
-      ${rows.length ? `<div class="tbl-wrap"><table class="ptn-table ptn-dtable">
-        <thead><tr><th class="chk"><input type="checkbox" onchange="window._ptnDPickAll(this.checked)" aria-label="Selecionar todas"></th>
-          <th class="num">Data</th><th>Parceiro</th><th>Formato</th><th>Entrega</th>
-          <th class="num">Views / impr.</th><th class="num" title="Live: média de viewers · Story/post: alcance">Média · alcance</th>
-          <th class="num" title="Live: pico de viewers · Story/post: interações">Pico · interações</th>
-          <th class="num" title="Live: horas assistidas · Story/post: cliques e toques no link">Horas · cliques</th><th></th><th>Status</th></tr></thead>
-        <tbody>${body}</tbody></table></div>`
-        : `<div class="empty"><i data-lucide="list-video"></i><p>Nenhuma entrega com esses filtros${_dAll ? '' : ` em ${_monthLabel(_month)}`}.</p></div>`}`;
+      ${shown.length ? `<div class="ptn-profs">${shown.map(line).join('')}</div>`
+        : `<div class="empty"><i data-lucide="users"></i><p>Ninguém nesta situação.</p></div>`}
+      <div class="ptn-hint" style="margin-top:10px">Clique em um influenciador para ver cada entrega, com link, métricas e aprovação.</div>`;
   }
 
   // ── CALENDÁRIO ──
@@ -791,6 +781,52 @@
     _renderDetail();
   };
 
+  // Totais das entregas feitas (topo do perfil)
+  function _profileSummaryHTML(p, delivs) {
+    const done = delivs.filter(isDone);
+    if (!done.length) return '';
+    const sum = (f) => done.reduce((n, d) => n + (Number(f(d)) || 0), 0);
+    const items = [
+      ['eye', 'Views e impressões', sum(d => d.views)],
+      ['clock', 'Horas assistidas', sum(d => d.metrics?.hours_watched)],
+      ['users', 'Alcance', sum(d => d.metrics?.reach)],
+      ['mouse-pointer-click', 'Cliques e toques', sum(d => d.clicks)],
+    ].filter(x => x[2]);
+    if (!items.length) return '';
+    return `<div class="ptn-psum">${items.map(([i, l, v]) => `<div><i data-lucide="${i}"></i><b>${_compact(v)}</b><span>${l}</span></div>`).join('')}</div>`;
+  }
+  // Entregas do perfil agrupadas pelo item do escopo, cada grupo com sua barra
+  function _groupedDelivsHTML(p, pr, delivs) {
+    const byDate = (a, b) => String(a.due_date || '9').localeCompare(String(b.due_date || '9'));
+    const used = new Set();
+    const groups = pr.rows.map(r => {
+      const mine = delivs.filter(d => d.scope_id ? d.scope_id === r.s.id : (d.kind === r.s.kind && (d.platform || '') === (r.s.platform || ''))).sort(byDate);
+      mine.forEach(d => used.add(d.id));
+      return { icon: kindOf(r.s.kind).icon, label: kindOf(r.s.kind).label + (r.s.platform ? ' · ' + r.s.platform : ''), note: r.s.notes, done: r.done, qty: r.s.qty, items: mine, scopeId: r.s.id };
+    });
+    const loose = delivs.filter(d => !used.has(d.id)).sort(byDate);
+    if (loose.length) groups.push({ icon: 'sparkles', label: 'Avulsas (fora do escopo)', done: loose.filter(isDone).length, qty: 0, items: loose });
+    return groups.map(g => {
+      const pct = g.qty ? Math.min(100, Math.round(g.done / g.qty * 100)) : 0;
+      return `<details class="ptn-grp">
+        <summary>
+          <i data-lucide="${g.icon}"></i>
+          <span class="ptn-grp-name">${esc(g.label)}${g.note ? `<em>${esc(String(g.note).replace(/ · contrato .*/, ''))}</em>` : ''}</span>
+          ${g.qty ? `<span class="ptn-grp-prog"><b>${g.done}/${g.qty}</b><span class="ptn-bar ${pct >= 100 ? 'full' : ''}"><i style="width:${pct}%"></i></span></span>` : `<span class="ptn-grp-prog"><b>${g.items.length}</b></span>`}
+          <i data-lucide="chevron-down" class="ptn-grp-chev"></i>
+        </summary>
+        <div class="ptn-rows">${g.items.length ? g.items.map(_rowHTML.bind(null, false)).join('')
+          : `<div class="ptn-hint" style="padding:10px 12px">Nenhuma entrega ainda. <a href="#" onclick="event.preventDefault();window._ptnNewDelivery({partner_id:'${p.id}'${g.scopeId ? `,scope_id:'${g.scopeId}'` : ''}})">Registrar</a></div>`}</div>
+      </details>`;
+    }).join('');
+  }
+  window._ptnApproveAll = async (pid) => {
+    const list = delivsOf(pid).filter(d => d.status === 'delivered');
+    if (!list.length || !confirm(`Aprovar ${list.length} entrega${list.length > 1 ? 's' : ''} de ${partnerById(pid)?.name}?`)) return;
+    try { for (const d of list) await _upd('partner_deliveries', d.id, _statusPatch(d, 'approved')); toast('Entregas aprovadas', 's'); _afterChange(); }
+    catch (e) { _err(e); }
+  };
+
   function _renderDetail() {
     const box = document.getElementById('ptn-detail');
     const p = partnerById(_detailId);
@@ -805,7 +841,7 @@
     const users = [['', '—']].concat((STATE.users || []).map(u => [u.id, u.name]));
     const upd = (f) => `onchange="window._ptnField('${f}', this.value)"`;
     const st = P_STATUS[p.status] || P_STATUS.active;
-    const pct = pr.target ? Math.min(100, Math.round(pr.done / pr.target * 100)) : 0;
+    const pct = pr.pct;
     const owner = userById(p.owner);
     const contractLine = [isPkg ? 'Pacote fechado' : 'Escopo mensal',
       _dealTxt(p) || 'sem valor',
@@ -817,12 +853,12 @@
       <div class="ptn-d-head">
         <select class="ptn-status-sel lg" style="--c:${st.color}" ${upd('status')} aria-label="Situação">${opt(Object.entries(P_STATUS).map(([k, v]) => [k, v.label]), p.status)}</select>
         <div class="ptn-d-head-txt">${contractLine}${card ? ` · <a href="#" onclick="event.preventDefault();closeModal();openMod('pipeline')">ver no Pipeline</a>` : ''}</div>
-        ${pr.target ? `<div class="ptn-d-head-prog"><strong>${pr.done}/${pr.target}</strong><span>${isPkg ? 'no pacote' : MONTHS[_detailMonth.getMonth()]}</span>
+        ${pr.target ? `<div class="ptn-d-head-prog"><strong>${pct}%</strong><span>do escopo ${isPkg ? 'do pacote' : 'de ' + MONTHS[_detailMonth.getMonth()]}</span>
           <div class="ptn-bar ${pct >= 100 ? 'full' : ''}"><i style="width:${pct}%"></i></div></div>` : ''}
       </div>
 
       <div class="ptn-dtabs" role="tablist" aria-label="Seções do parceiro">
-        <button role="tab" aria-selected="${_detailTab === 'entregas'}" class="${_detailTab === 'entregas' ? 'on' : ''}" onclick="window._ptnDetailTab('entregas')"><i data-lucide="send"></i> Entregas${pr.target ? ` <b>${pr.done}/${pr.target}</b>` : ''}</button>
+        <button role="tab" aria-selected="${_detailTab === 'entregas'}" class="${_detailTab === 'entregas' ? 'on' : ''}" onclick="window._ptnDetailTab('entregas')"><i data-lucide="send"></i> Entregas${pr.target ? ` <b>${pct}%</b>` : ''}</button>
         <button role="tab" aria-selected="${_detailTab === 'resultados'}" class="${_detailTab === 'resultados' ? 'on' : ''}" onclick="window._ptnDetailTab('resultados')"><i data-lucide="trending-up"></i> Resultados</button>
         <button role="tab" aria-selected="${_detailTab === 'escopo'}" class="${_detailTab === 'escopo' ? 'on' : ''}" onclick="window._ptnDetailTab('escopo')"><i data-lucide="list-checks"></i> Escopo e contrato${scope.length ? '' : ' <em>definir</em>'}</button>
       </div>
@@ -835,12 +871,13 @@
             <span>${_monthLabel(_detailMonth)}</span>
             <button class="hdr-icon-btn" onclick="window._ptnDetailMonth(1)" aria-label="Próximo mês"><i data-lucide="chevron-right"></i></button></div>`}
         </div>
-        ${pr.target ? `<div class="ptn-scope-mini" style="margin-bottom:12px">${pr.rows.map(r => `<span class="${r.done >= r.s.qty ? 'ok' : ''}"><i data-lucide="${kindOf(r.s.kind).icon}"></i>${esc(kindOf(r.s.kind).label)}${r.s.platform ? ' · ' + esc(r.s.platform) : ''} <b>${r.done}/${r.s.qty}</b></span>`).join('')}${pr.planned ? `<span class="ptn-mini-note">${pr.planned} prevista${pr.planned > 1 ? 's' : ''}</span>` : ''}</div>` : ''}
+        ${_profileSummaryHTML(p, delivs)}
         <div class="ptn-d-actions">
           <button class="btn btn-theme" onclick="window._ptnNewDelivery({partner_id:'${p.id}'})"><i data-lucide="plus"></i> Registrar entrega</button>
+          ${delivs.some(d => d.status === 'delivered') ? `<button class="btn btn-outline" onclick="window._ptnApproveAll('${p.id}')"><i data-lucide="badge-check"></i> Aprovar ${delivs.filter(d => d.status === 'delivered').length} entregue${delivs.filter(d => d.status === 'delivered').length > 1 ? 's' : ''}</button>` : ''}
         </div>
-        <div class="ptn-rows">${delivs.length ? delivs.map(_rowHTML.bind(null, false)).join('')
-          : `<div class="ptn-hint">${scope.length ? `Nenhuma entrega registrada ${isPkg ? 'no pacote' : 'neste mês'}. Quando o parceiro publicar, clique em "Registrar entrega" e cole o link.` : `Ainda não há escopo. Defina na aba <a href="#" onclick="event.preventDefault();window._ptnDetailTab('escopo')">Escopo e contrato</a>; as entregas são registradas aqui quando forem publicadas.`}</div>`}</div>
+        ${delivs.length || scope.length ? _groupedDelivsHTML(p, pr, delivs)
+          : `<div class="ptn-hint">Ainda não há escopo. Defina na aba <a href="#" onclick="event.preventDefault();window._ptnDetailTab('escopo')">Escopo e contrato</a>; as entregas são registradas aqui quando forem publicadas.</div>`}
       </div>
 
       </div>
