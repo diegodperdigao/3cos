@@ -149,7 +149,10 @@
       const mine = delivs.filter(d => d.scope_id ? d.scope_id === s.id : (d.kind === s.kind && (d.platform || '') === (s.platform || '')));
       return { s, done: mine.filter(isDone).length, planned: mine.length };
     });
-    return { target, done, planned: delivs.length, rows };
+    // % do escopo = média dos itens (cada item pesa igual; 30 h de L-Band não
+    // valem 30 entregas contra 8 stories)
+    const pct = rows.length ? Math.round(rows.reduce((n, r) => n + Math.min(1, r.s.qty ? r.done / r.s.qty : 0), 0) / rows.length * 100) : 0;
+    return { target, done, planned: delivs.length, rows, pct };
   }
 
   // ── Dados ──
@@ -320,11 +323,13 @@
     }
     if (el && _view === 'deliveries') {
       const st = list.map(_profileStats);
-      const target = st.reduce((n, x) => n + x.pr.target, 0), done = st.reduce((n, x) => n + x.pr.done, 0);
+      const withScope = st.filter(x => x.pr.target);
+      const avg = withScope.length ? Math.round(withScope.reduce((n, x) => n + x.pct, 0) / withScope.length) : null;
+      const done = st.reduce((n, x) => n + x.done, 0);
       const views = st.reduce((n, x) => n + x.views, 0), clicks = st.reduce((n, x) => n + x.clicks, 0);
       el.hidden = false;
       el.innerHTML =
-        kpi('gauge', 'Escopo cumprido', target ? `${Math.round(done / target * 100)}%` : '—', `${done} de ${target} entregas combinadas`) +
+        kpi('gauge', 'Escopo cumprido', avg == null ? '—' : `${avg}%`, `média dos parceiros · ${done} entregas feitas`) +
         kpi('users', 'Com entrega', `${st.filter(x => x.done).length}/${list.length}`, `${st.filter(x => x.pr.target && x.pct >= 100).length} completaram o escopo`) +
         kpi('eye', 'Views e impressões', _compact(views), `${_int(clicks)} cliques e toques no link`) +
         kpi('badge-check', 'A aprovar', st.reduce((n, x) => n + x.toApprove, 0), `${st.reduce((n, x) => n + x.late, 0)} atrasada(s)`);
@@ -566,7 +571,7 @@
   function _cardHTML(p) {
     const st = P_STATUS[p.status] || P_STATUS.active;
     const pr = _progress(p, _month);
-    const pct = pr.target ? Math.min(100, Math.round(pr.done / pr.target * 100)) : 0;
+    const pct = pr.pct;
     const all = delivsOf(p.id);
     const late = all.filter(d => dStatus(d) === 'late').length;
     const next = all.filter(d => d.status === 'planned' && d.due_date >= _today()).sort((a, b) => a.due_date.localeCompare(b.due_date))[0];
@@ -587,7 +592,7 @@
       </div>
       ${pr.target ? `
         <div>
-          <div class="ptn-prog-lbl"><span>${pr.done} de ${pr.target} entregas ${periodLbl}</span><strong>${pct}%</strong></div>
+          <div class="ptn-prog-lbl"><span>${pr.done} entrega${pr.done === 1 ? '' : 's'} ${periodLbl}</span><strong>${pct}%</strong></div>
           <div class="ptn-bar ${pct >= 100 ? 'full' : ''}"><i style="width:${pct}%"></i></div>
         </div>
         <div class="ptn-scope-mini">${pr.rows.map(r => `<span class="${r.done >= r.s.qty ? 'ok' : ''}"><i data-lucide="${kindOf(r.s.kind).icon}"></i>${esc(kindOf(r.s.kind).label)}${r.s.platform ? ' · ' + esc(r.s.platform) : ''} <b>${r.done}/${r.s.qty}</b></span>`).join('')}</div>`
@@ -625,7 +630,7 @@
     const pr = _progress(p, _month);
     const all = _periodDelivs(p, _month);
     const done = all.filter(isDone);
-    const pct = pr.target ? Math.min(100, Math.round(pr.done / pr.target * 100)) : 0;
+    const pct = pr.pct;
     const last = done.map(d => d.delivered_at ? _iso(new Date(d.delivered_at)) : d.due_date).filter(Boolean).sort().pop() || null;
     return { pr, pct, done: done.length, toApprove: all.filter(d => d.status === 'delivered').length,
       late: all.filter(d => dStatus(d) === 'late').length, last,
@@ -653,7 +658,7 @@
         <span class="ptn-prof-av">${esc(initials)}</span>
         <span class="ptn-prof-id"><b>${esc(p.name)}</b><em>${esc([p.agency, isPkg(p) ? 'pacote' : MONTHS[_month.getMonth()]].filter(Boolean).join(' · '))}</em></span>
         <span class="ptn-prof-prog">
-          ${s.pr.target ? `<span class="ptn-prof-pct"><b>${s.pct}%</b> ${s.pr.done} de ${s.pr.target}</span>
+          ${s.pr.target ? `<span class="ptn-prof-pct"><b>${s.pct}%</b> do escopo · ${s.done} entrega${s.done === 1 ? '' : 's'}</span>
           <span class="ptn-bar ${s.pct >= 100 ? 'full' : ''}"><i style="width:${s.pct}%"></i></span>` : '<span class="ptn-prof-pct">sem escopo</span>'}
         </span>
         <span class="ptn-prof-scope">${s.pr.rows.map(r => `<span class="${r.done >= r.s.qty ? 'ok' : r.done ? 'mid' : ''}" title="${esc(kindOf(r.s.kind).label)}${r.s.platform ? ' · ' + esc(r.s.platform) : ''}"><i data-lucide="${kindOf(r.s.kind).icon}"></i>${r.done}/${r.s.qty}</span>`).join('')}</span>
@@ -836,7 +841,7 @@
     const users = [['', '—']].concat((STATE.users || []).map(u => [u.id, u.name]));
     const upd = (f) => `onchange="window._ptnField('${f}', this.value)"`;
     const st = P_STATUS[p.status] || P_STATUS.active;
-    const pct = pr.target ? Math.min(100, Math.round(pr.done / pr.target * 100)) : 0;
+    const pct = pr.pct;
     const owner = userById(p.owner);
     const contractLine = [isPkg ? 'Pacote fechado' : 'Escopo mensal',
       _dealTxt(p) || 'sem valor',
@@ -848,12 +853,12 @@
       <div class="ptn-d-head">
         <select class="ptn-status-sel lg" style="--c:${st.color}" ${upd('status')} aria-label="Situação">${opt(Object.entries(P_STATUS).map(([k, v]) => [k, v.label]), p.status)}</select>
         <div class="ptn-d-head-txt">${contractLine}${card ? ` · <a href="#" onclick="event.preventDefault();closeModal();openMod('pipeline')">ver no Pipeline</a>` : ''}</div>
-        ${pr.target ? `<div class="ptn-d-head-prog"><strong>${pr.done}/${pr.target}</strong><span>${isPkg ? 'no pacote' : MONTHS[_detailMonth.getMonth()]}</span>
+        ${pr.target ? `<div class="ptn-d-head-prog"><strong>${pct}%</strong><span>do escopo ${isPkg ? 'do pacote' : 'de ' + MONTHS[_detailMonth.getMonth()]}</span>
           <div class="ptn-bar ${pct >= 100 ? 'full' : ''}"><i style="width:${pct}%"></i></div></div>` : ''}
       </div>
 
       <div class="ptn-dtabs" role="tablist" aria-label="Seções do parceiro">
-        <button role="tab" aria-selected="${_detailTab === 'entregas'}" class="${_detailTab === 'entregas' ? 'on' : ''}" onclick="window._ptnDetailTab('entregas')"><i data-lucide="send"></i> Entregas${pr.target ? ` <b>${pr.done}/${pr.target}</b>` : ''}</button>
+        <button role="tab" aria-selected="${_detailTab === 'entregas'}" class="${_detailTab === 'entregas' ? 'on' : ''}" onclick="window._ptnDetailTab('entregas')"><i data-lucide="send"></i> Entregas${pr.target ? ` <b>${pct}%</b>` : ''}</button>
         <button role="tab" aria-selected="${_detailTab === 'resultados'}" class="${_detailTab === 'resultados' ? 'on' : ''}" onclick="window._ptnDetailTab('resultados')"><i data-lucide="trending-up"></i> Resultados</button>
         <button role="tab" aria-selected="${_detailTab === 'escopo'}" class="${_detailTab === 'escopo' ? 'on' : ''}" onclick="window._ptnDetailTab('escopo')"><i data-lucide="list-checks"></i> Escopo e contrato${scope.length ? '' : ' <em>definir</em>'}</button>
       </div>
