@@ -8032,7 +8032,8 @@ html.boot-mod #hub{display:none !important;}
 
 /* Parceiros: visão Entregas */
 .ptn-dfilters{display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:12px;}
-.ptn-dfilters .ptn-seg.sm button{padding:5px 10px;text-transform:capitalize;}
+.ptn-dfilters .ptn-seg.sm button{padding:5px 10px;}
+.ptn-dfilters .ptn-seg.sm button:first-child{text-transform:capitalize;}
 .ptn-dcount{font-size:12px;color:var(--text3);margin-left:auto;}
 .ptn-dbulk{display:flex;align-items:center;gap:8px;flex-wrap:wrap;padding:8px 12px;margin-bottom:10px;border:1px solid color-mix(in srgb,var(--theme) 35%,transparent);background:color-mix(in srgb,var(--theme) 8%,transparent);border-radius:8px;font-size:12.5px;}
 .ptn-dbulk b{margin-right:6px;}
