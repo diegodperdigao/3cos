@@ -2,9 +2,9 @@
 -- 011 · Entregas detalhadas
 -- ══════════════════════════════════════════════════════════
 -- crm.partner_deliveries.metrics      → métricas próprias de cada formato (jsonb):
---     live:  live_at, duration_min, avg_viewers, peak_viewers, hours_watched
+--     live:  timing, duration_min, avg_viewers, peak_viewers, hours_watched
 --     lband: lband_hours, exhibitions, avg_viewers, peak_viewers, hours_watched
---     story: reach, interactions, replies (impressões ficam em views)
+--     story: screens, reach, interactions, replies (impressões ficam em views)
 --     vídeo/reel/post: reach, saves
 --   views / likes / comments / shares / clicks continuam em colunas (somam no Dashboard).
 -- crm.partner_deliveries.proof_url    → comprovante (print, pasta, relatório)
