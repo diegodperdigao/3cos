@@ -8225,3 +8225,4 @@ html.boot-mod #hub{display:none !important;}
   .ptn-row.cal-drow,.ptn-row.cal-drow.nodate{grid-template-columns:1fr 28px auto;}
   .ptn-row.cal-drow .ptn-row-date,.ptn-row.cal-drow .ptn-row-kind{grid-column:1 / -1;}
 }
+.cal-pp[open] .cal-st:not(.on),.cal-pp > summary:hover .cal-st:not(.on){background:var(--gb2);}
