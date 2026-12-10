@@ -147,11 +147,14 @@
     const done = delivs.filter(isDone).length;
     const rows = scope.map(s => {
       const mine = delivs.filter(d => d.scope_id ? d.scope_id === s.id : (d.kind === s.kind && (d.platform || '') === (s.platform || '')));
-      return { s, done: mine.filter(isDone).length, planned: mine.length };
+      // Item medido pela agência: usa o total informado (ex.: L-Band da KR3W)
+      const rep = s.reported_done != null && s.reported_done !== '' ? Number(s.reported_done) : null;
+      return { s, done: rep != null ? rep : mine.filter(isDone).length, planned: mine.length, reported: rep != null, count: mine.filter(isDone).length };
     });
     // % do escopo = média dos itens (cada item pesa igual; 30 h de L-Band não
     // valem 30 entregas contra 8 stories)
     const pct = rows.length ? Math.round(rows.reduce((n, r) => n + Math.min(1, r.s.qty ? r.done / r.s.qty : 0), 0) / rows.length * 100) : 0;
+    // "feitas" = entregas registradas (o total informado só entra no %)
     return { target, done, planned: delivs.length, rows, pct };
   }
 
@@ -661,7 +664,7 @@
           ${s.pr.target ? `<span class="ptn-prof-pct"><b>${s.pct}%</b> do escopo · ${s.done} entrega${s.done === 1 ? '' : 's'}</span>
           <span class="ptn-bar ${s.pct >= 100 ? 'full' : ''}"><i style="width:${s.pct}%"></i></span>` : '<span class="ptn-prof-pct">sem escopo</span>'}
         </span>
-        <span class="ptn-prof-scope">${s.pr.rows.map(r => `<span class="${r.done >= r.s.qty ? 'ok' : r.done ? 'mid' : ''}" title="${esc(kindOf(r.s.kind).label)}${r.s.platform ? ' · ' + esc(r.s.platform) : ''}"><i data-lucide="${kindOf(r.s.kind).icon}"></i>${r.done}/${r.s.qty}</span>`).join('')}</span>
+        <span class="ptn-prof-scope">${s.pr.rows.map(r => `<span class="${r.done >= r.s.qty ? 'ok' : r.done ? 'mid' : ''}" title="${esc(kindOf(r.s.kind).label)}${r.s.platform ? ' · ' + esc(r.s.platform) : ''}${r.reported ? ' · total informado pela agência' : ''}"><i data-lucide="${kindOf(r.s.kind).icon}"></i>${_int(r.done)}/${_int(r.s.qty)}</span>`).join('')}</span>
         <span class="ptn-prof-meta">${s.views ? `<span title="Views e impressões das entregas"><i data-lucide="eye"></i>${_compact(s.views)}</span>` : ''}${s.clicks ? `<span title="Cliques e toques no link"><i data-lucide="mouse-pointer-click"></i>${_int(s.clicks)}</span>` : ''}</span>
         <span class="ptn-prof-flags">
           ${s.late ? `<span class="ptn-flag red">${s.late} atrasada${s.late > 1 ? 's' : ''}</span>` : ''}
@@ -805,7 +808,7 @@
     const groups = pr.rows.map(r => {
       const mine = delivs.filter(d => d.scope_id ? d.scope_id === r.s.id : (d.kind === r.s.kind && (d.platform || '') === (r.s.platform || ''))).sort(byDate);
       mine.forEach(d => used.add(d.id));
-      return { icon: kindOf(r.s.kind).icon, label: kindOf(r.s.kind).label + (r.s.platform ? ' · ' + r.s.platform : ''), note: r.s.notes, done: r.done, qty: r.s.qty, items: mine, scopeId: r.s.id };
+      return { icon: kindOf(r.s.kind).icon, label: kindOf(r.s.kind).label + (r.s.platform ? ' · ' + r.s.platform : ''), note: r.reported ? `${r.s.reported_note || 'Total informado pela agência'} · ${mine.length} live${mine.length === 1 ? '' : 's'} registrada${mine.length === 1 ? '' : 's'}` : r.s.notes, done: r.done, qty: r.s.qty, items: mine, scopeId: r.s.id, reported: r.reported };
     });
     const loose = delivs.filter(d => !used.has(d.id)).sort(byDate);
     if (loose.length) groups.push({ icon: 'sparkles', label: 'Avulsas (fora do escopo)', done: loose.filter(isDone).length, qty: 0, items: loose });
@@ -815,7 +818,7 @@
         <summary>
           <i data-lucide="${g.icon}"></i>
           <span class="ptn-grp-name">${esc(g.label)}${g.note ? `<em>${esc(String(g.note).replace(/ · contrato .*/, ''))}</em>` : ''}</span>
-          ${g.qty ? `<span class="ptn-grp-prog"><b>${g.done}/${g.qty}</b><span class="ptn-bar ${pct >= 100 ? 'full' : ''}"><i style="width:${pct}%"></i></span></span>` : `<span class="ptn-grp-prog"><b>${g.items.length}</b></span>`}
+          ${g.qty ? `<span class="ptn-grp-prog"><b title="${g.reported ? 'Total informado pela agência' : 'Entregas feitas'}">${_int(g.done)}/${_int(g.qty)}</b><span class="ptn-bar ${pct >= 100 ? 'full' : ''}"><i style="width:${pct}%"></i></span></span>` : `<span class="ptn-grp-prog"><b>${g.items.length}</b></span>`}
           <i data-lucide="chevron-down" class="ptn-grp-chev"></i>
         </summary>
         <div class="ptn-rows">${g.items.length ? g.items.map(_rowHTML.bind(null, false)).join('')
@@ -895,6 +898,8 @@
             <span class="ptn-scope-name">${esc(kindOf(s.kind).label)}${s.platform ? ` <em>${esc(s.platform)}</em>` : ''}</span>
             <input type="number" min="1" class="fi ptn-qty" value="${s.qty}" onchange="window._ptnScopeQty('${s.id}', this.value)" aria-label="Quantidade">
             <span class="ptn-scope-unit">${isPkg ? 'no total' : 'por mês'}</span>
+            <label class="ptn-scope-rep" title="Para item que a agência mede por conta própria (ex.: L-Band). Vazio = conta as entregas registradas.">Feito informado
+              <input type="number" min="0" step="any" class="fi ptn-qty" value="${s.reported_done ?? ''}" placeholder="auto" onchange="window._ptnScopeReported('${s.id}', this.value)"></label>
             <button class="hdr-icon-btn" title="Remover" aria-label="Remover item" onclick="window._ptnScopeDel('${s.id}')"><i data-lucide="x"></i></button>
           </div>`).join('')}</div>` : `<div class="ptn-hint">Defina o que esse parceiro precisa entregar. Comece por um atalho ou monte abaixo.</div>
           <div class="ptn-presets">${PRESETS.map(([k, pl, q, lbl]) => `<button class="ptn-preset" onclick="window._ptnScopeAdd('${k}','${pl}',${q})"><i data-lucide="${kindOf(k).icon}"></i>${q} ${lbl} · ${pl}</button>`).join('')}</div>`}
@@ -1005,6 +1010,11 @@
     const qty = parseInt(v, 10);
     if (!qty || qty < 1) { toast('Quantidade mínima é 1', 'w'); _renderDetail(); return; }
     try { await _upd('partner_scope', id, { qty }); _afterChange(); } catch (e) { _err(e); }
+  };
+  window._ptnScopeReported = async (id, v) => {
+    const val = v === '' ? null : Math.max(0, Number(v) || 0);
+    try { await _upd('partner_scope', id, { reported_done: val, reported_at: val == null ? null : new Date().toISOString() }); _afterChange(); _flashSaved(); }
+    catch (e) { _err(e); }
   };
   window._ptnScopeDel = async (id) => {
     if (!confirm('Remover este item do escopo? As entregas já registradas continuam.')) return;
