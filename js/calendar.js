@@ -232,7 +232,7 @@
           <span class="cal-pp-id"><i class="cal-dot" style="background:${productColor(r.p.product_id)}"></i><span><b>${esc(r.p.name)}</b><em>${esc([_product === 'all' ? _prodName(r.p.product_id) : '', r.p.agency].filter(Boolean).join(' · ') || '—')}</em></span></span>
           <span class="cal-pp-prog">${r.hasScope ? `<span class="cal-pp-pct"><b>${r.pct}%</b> do escopo</span><span class="ptn-bar ${r.pct >= 100 ? 'full' : ''}"><i style="width:${Math.min(100, r.pct)}%"></i></span>` : '<span class="cal-pp-pct dim">sem escopo cadastrado</span>'}</span>
           <span class="cal-pp-scope">${scope || '<span class="dim">nada entregue ainda</span>'}</span>
-          <span class="cal-pp-meta"><b>${r.done.length}</b> entrega${r.done.length === 1 ? '' : 's'}${r.views ? ` · ${int(r.views)} views` : ''}<em>${r.last ? `última em ${_dm(r.last)}` : 'nenhuma no mês'}${r.late ? ` · <span class="red">${r.late} atrasada${r.late > 1 ? 's' : ''}</span>` : ''}</em></span>
+          <span class="cal-pp-meta"><span><b>${r.done.length}</b> entrega${r.done.length === 1 ? '' : 's'}${r.views ? ` · ${int(r.views)} views` : ''}</span><em>${r.last ? `última em ${_dm(r.last)}` : 'nenhuma no mês'}${r.late ? ` · <span class="red">${r.late} atrasada${r.late > 1 ? 's' : ''}</span>` : ''}</em></span>
           <i data-lucide="chevron-down" class="cal-pp-chev"></i>
           <span class="cal-pp-strip" aria-label="Dias do mês com entrega">${strip}</span>
         </summary>
