@@ -8151,3 +8151,4 @@ html.boot-mod #hub{display:none !important;}
 .cal-dgrp-hd:hover b{color:var(--theme);}
 .cal-day-row{grid-template-columns:minmax(120px,160px) 1fr 28px 96px !important;}
 .cal-tl-name,.cal-tl-name *{text-transform:none !important;letter-spacing:0 !important;}
+.ptn-scope-rep{display:inline-flex;align-items:center;gap:6px;font-size:11px;color:var(--text3);white-space:nowrap;}
