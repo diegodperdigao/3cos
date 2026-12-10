@@ -699,15 +699,18 @@
     const chip = (d) => {
       const p = partnerById(d.partner_id); const s = dStatus(d);
       return `<button class="ptn-cal-chip" style="--c:${D_STATUS[s].color}" title="${esc(p?.name)} · ${esc(kindOf(d.kind).label)} · ${D_STATUS[s].label}"
-        onclick="event.stopPropagation();window._ptnOpenDelivery('${d.id}')"><b>${esc((p?.name || '?').split(' ')[0])}</b> ${esc(kindOf(d.kind).label)}</button>`;
+        onclick="event.stopPropagation();window._ptnOpenDelivery('${d.id}')"><b>${esc(p?.name || '?')}</b> ${esc(kindOf(d.kind).label)}</button>`;
     };
     const grid = cells.map(day => {
       if (!day) return '<div class="ptn-cal-cell empty-cell"></div>';
       const key = _iso(day); const items = byDay[key] || [];
       return `<div class="ptn-cal-cell ${key === today ? 'today' : ''} ${key < today ? 'past' : ''}" onclick="window._ptnNewDelivery({due_date:'${key}'})" title="Adicionar entrega em ${_fmt(key)}">
         <div class="cal-cell-top"><span class="ptn-cal-day">${day.getDate()}</span><span class="ptn-cal-add" aria-hidden="true"><i data-lucide="plus"></i></span></div>
-        ${items.slice(0, 4).map(chip).join('')}
-        ${items.length > 4 ? `<div class="ptn-cal-more">+${items.length - 4}</div>` : ''}
+        ${(() => { const g = {}; items.forEach(d => (g[d.partner_id] = g[d.partner_id] || []).push(d)); const gs = Object.values(g).sort((a, b) => b.length - a.length);
+          return gs.slice(0, 4).map(ds => ds.length === 1 ? chip(ds[0]) : (() => { const p = partnerById(ds[0].partner_id); const late = ds.some(d => dStatus(d) === 'late'); const allDone = ds.every(isDone);
+            return `<button class="ptn-cal-chip" style="--c:${D_STATUS[late ? 'late' : allDone ? (ds.every(d => d.status === 'approved') ? 'approved' : 'delivered') : 'planned'].color}" title="${esc(p?.name)}: ${ds.length} entregas"
+              onclick="event.stopPropagation();window._ptnOpen('${ds[0].partner_id}','entregas')"><b>${esc(p?.name || '?')}</b> ${ds.length} entregas</button>`; })()).join('')
+            + (gs.length > 4 ? `<div class="ptn-cal-more">+${gs.length - 4} influenciador${gs.length - 4 > 1 ? 'es' : ''}</div>` : ''); })()}
       </div>`;
     }).join('');
     const legend = ['planned', 'late', 'delivered', 'approved', 'rejected'].map(k => `<span><i style="background:${D_STATUS[k].color}"></i>${D_STATUS[k].label}</span>`).join('');
@@ -1194,5 +1197,5 @@
   };
 
   // Compartilhado com o módulo Calendário (js/calendar.js)
-  window.PTN = { payOf: _payOf, activeIn: _activeIn, KINDS, PLATFORMS, D_STATUS, CONTENT_FIELDS, kindOf, dStatus, isDone, products: _products, load: _load };
+  window.PTN = { metricLine: _metricLine, payOf: _payOf, activeIn: _activeIn, KINDS, PLATFORMS, D_STATUS, CONTENT_FIELDS, kindOf, dStatus, isDone, products: _products, load: _load };
 })();
