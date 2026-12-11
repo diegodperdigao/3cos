@@ -570,36 +570,53 @@
         <p>${_inProduct().length ? 'Nenhum parceiro com esses filtros.' : `Nenhum parceiro fixo em ${esc(productById(_product)?.name || 'este produto')} ainda. Quando um negócio é fechado como Fixo no Pipeline, ele aparece aqui sozinho. RevShare, permuta e variável ficam de fora (escopo livre).`}</p>
         <button class="btn btn-theme" onclick="window._ptnNewPartner()"><i data-lucide="plus"></i> Cadastrar parceiro</button></div>`;
     }
-    // Lista compacta, agrupada por situação (ativos primeiro). O escopo
-    // detalhado fica no perfil, que abre ao clicar na linha.
+    // Um card por influenciador, agrupado por situação (ativos primeiro).
+    // O escopo item a item fica no perfil, que abre ao clicar no card.
     const GROUPS = [['active', 'Ativos'], ['onboarding', 'Em onboarding'], ['paused', 'Pausados'], ['ended', 'Encerrados']];
-    const head = `<div class="ptn-pl ptn-pl-h" aria-hidden="true"><span>Parceiro</span><span>Escopo</span><span>Feitas</span><span>Próxima entrega</span><span></span></div>`;
-    return `<div class="ptn-tbl">${head}${GROUPS.map(([k, lbl]) => {
+    return GROUPS.map(([k, lbl]) => {
       const g = list.filter(p => (p.status || 'active') === k).sort((x, y) => x.name.localeCompare(y.name));
       if (!g.length) return '';
-      return `<div class="ptn-grp" style="--st:${P_STATUS[k].color}"><i></i>${lbl}<b>${g.length}</b></div>${g.map(_partnerRowHTML).join('')}`;
-    }).join('')}</div>`;
+      return `<section class="ptn-sec"><div class="ptn-grp" style="--st:${P_STATUS[k].color}"><i></i>${lbl}<b>${g.length}</b></div>
+        <div class="ptn-pcs">${g.map(_partnerCardHTML).join('')}</div></section>`;
+    }).join('');
   }
 
-  function _partnerRowHTML(p) {
-    const pr = _progress(p, _month);
-    const pct = pr.pct;
+  function _partnerCardHTML(p) {
+    const st = P_STATUS[p.status] || P_STATUS.active;
+    const s = _profileStats(p);
+    const pr = s.pr, pct = s.pct;
     const all = delivsOf(p.id);
     const late = all.filter(d => dStatus(d) === 'late').length;
     const next = all.filter(d => d.status === 'planned' && d.due_date >= _today()).sort((a, b) => a.due_date.localeCompare(b.due_date))[0];
     const owner = userById(p.owner);
-    const meta = [p.agency, p.scope_mode === 'package' ? 'Pacote' : 'Mensal', _dealTxt(p), p.end_date ? `até ${_fmt(p.end_date)}` : '']
-      .filter(Boolean).map(esc).join(' · ');
-    const initials = owner ? owner.name.split(' ').filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase() : '';
+    const res = resultOf(p.id, _month);
+    const isPkg = p.scope_mode === 'package';
+    const initials = p.name.split(/[\s_]+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
+    const meta = [p.agency, isPkg ? 'Pacote' : 'Mensal', p.end_date ? `até ${_fmt(p.end_date)}` : ''].filter(Boolean).map(esc).join(' · ');
+    const money = _dealTxt(p);
     const tone = late ? 'late' : pr.target && pct >= 100 ? 'done' : '';
-    return `<button class="ptn-pl ${tone}" onclick="window._ptnOpen('${p.id}')">
-      <span class="ptn-pl-id"><b>${esc(p.name)}</b><small>${meta}</small></span>
-      <span class="ptn-pl-prog">${pr.target
-        ? `<span class="ptn-bar ${pct >= 100 ? 'full' : ''}"><i style="width:${pct}%"></i></span><b>${pct}%</b>`
-        : `<em role="link" tabindex="0" onclick="event.stopPropagation();window._ptnFullScope('${p.id}')" onkeydown="if(event.key==='Enter'){event.stopPropagation();event.preventDefault();window._ptnFullScope('${p.id}')}"><i data-lucide="list-plus"></i>Definir escopo</em>`}</span>
-      <span class="ptn-pl-n">${pr.done}${late ? `<em class="ptn-pl-late" title="Atrasadas"><i data-lucide="alarm-clock"></i>${late}</em>` : ''}</span>
-      <span class="ptn-pl-next">${next ? `${_fmt(next.due_date)} · ${esc(kindOf(next.kind).label)}` : '<span class="ptn-pl-none">nada marcado</span>'}</span>
-      <span class="ptn-pl-own">${owner ? `<span class="ptn-owner" title="Responsável: ${esc(owner.name)}">${esc(initials)}</span>` : ''}<i data-lucide="chevron-right"></i></span>
+    const stat = (lbl, val, sub) => `<div><small>${lbl}</small><b>${val}</b>${sub ? `<em>${sub}</em>` : ''}</div>`;
+    const foot = late ? `<span class="ptn-pc-late"><i data-lucide="alarm-clock"></i>${late} atrasada${late > 1 ? 's' : ''}</span>`
+      : next ? `<span><i data-lucide="calendar-clock"></i>Próxima ${_fmt(next.due_date)} · ${esc(kindOf(next.kind).label)}</span>`
+      : s.last ? `<span><i data-lucide="check"></i>Última entrega ${_fmt(s.last)}</span>`
+      : `<span class="ptn-pc-mute"><i data-lucide="calendar-clock"></i>Nada marcado</span>`;
+    return `<button class="ptn-pc ${tone}" style="--st:${st.color}" onclick="window._ptnOpen('${p.id}')">
+      <div class="ptn-pc-top">
+        <span class="ptn-pc-av">${esc(initials)}</span>
+        <span class="ptn-pc-id"><b>${esc(p.name)}</b><small>${meta}</small></span>
+        <span class="ptn-chip" style="--c:${st.color}">${st.label}</span>
+      </div>
+      ${money ? `<div class="ptn-pc-deal">${esc(money)}</div>` : ''}
+      <div class="ptn-pc-prog">${pr.target
+        ? `<div class="ptn-pc-prog-l"><span>Escopo ${isPkg ? 'do pacote' : 'de ' + MONTHS[_month.getMonth()].toLowerCase()}</span><b>${pct}%</b></div>
+           <span class="ptn-bar ${pct >= 100 ? 'full' : ''}"><i style="width:${pct}%"></i></span>`
+        : `<em role="link" tabindex="0" onclick="event.stopPropagation();window._ptnFullScope('${p.id}')" onkeydown="if(event.key==='Enter'){event.stopPropagation();event.preventDefault();window._ptnFullScope('${p.id}')}"><i data-lucide="list-plus"></i>Definir escopo</em>`}</div>
+      <div class="ptn-pc-stats">
+        ${stat('Entregas', _int(s.done), s.toApprove ? `${s.toApprove} a aprovar` : '')}
+        ${stat('Views', s.views ? _compact(s.views) : '–', s.clicks ? `${_int(s.clicks)} cliques` : '')}
+        ${stat('Cadastros', res && res.registrations ? _int(res.registrations) : '–', res && res.ftd ? `${_int(res.ftd)} FTDs` : '')}
+      </div>
+      <div class="ptn-pc-foot">${foot}${owner ? `<span class="ptn-owner" title="Responsável: ${esc(owner.name)}">${esc(owner.name.split(' ').filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase())}</span>` : ''}</div>
     </button>`;
   }
 
