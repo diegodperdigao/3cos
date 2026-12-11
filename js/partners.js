@@ -945,7 +945,9 @@
     const int = (v) => Math.round(Number(v) || 0).toLocaleString('pt-BR');
     const brl = (v) => (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
     const sum = (ch, k) => rows.filter(r => r.channel === ch).reduce((t, r) => t + (Number(r[k]) || 0), 0);
-    const KP = [['registrations', 'Cadastros', int], ['ftd', 'FTDs', int], ['deposits', 'Depósitos', brl], ['ngr', 'NGR', brl]];
+    // Sem NGR no backoffice (ex.: Naipe filtrada por UTM), mostra o Net cash
+    const noNgr = rows.length && rows.every(r => !Number(r.ngr));
+    const KP = [['registrations', 'Cadastros', int], ['ftd', 'FTDs', int], ['deposits', 'Depósitos', brl], noNgr ? ['net_cash', 'Net cash', brl] : ['ngr', 'NGR', brl]];
     // Canais: link e cupom (backoffice) e, quando houver, tráfego pago (anúncios
     // com a UTM do parceiro, ex.: Jon Vlogs na Naipe). Cupom só aparece se o
     // parceiro tiver cupom ou dado de cupom.
