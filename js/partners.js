@@ -338,10 +338,14 @@
         kpi('badge-check', 'A aprovar', st.reduce((n, x) => n + x.toApprove, 0), `${st.reduce((n, x) => n + x.late, 0)} atrasada(s)`);
       return;
     }
+    const prs = list.filter(p => p.status === 'active' || p.status === 'onboarding').map(p => _progress(p, _month));
+    const withSc = prs.filter(x => x.target);
+    const scAvg = withSc.length ? Math.round(withSc.reduce((n, x) => n + x.pct, 0) / withSc.length) : null;
+    const scDone = prs.reduce((n, x) => n + x.done, 0);
     if (el) el.hidden = !live && !monthD.length && !late && !next7 && !toReview;
     if (el) el.innerHTML =
       kpi('handshake', 'Em operação', live, `${list.filter(p => p.status === 'onboarding').length} em onboarding`) +
-      kpi('list-checks', 'Entregas do mês', `${monthD.filter(isDone).length}/${monthD.length}`, `feitas / previstas em ${MONTHS[_month.getMonth()]}`) +
+      kpi('gauge', 'Escopo cumprido', scAvg == null ? '—' : `${scAvg}%`, `média de ${withSc.length} parceiro${withSc.length === 1 ? '' : 's'} · ${_int(scDone)} entregas feitas`) +
       kpi('alarm-clock', 'Atrasadas', late, late ? 'previstas com data vencida' : 'nada atrasado', late ? 'var(--red)' : '') +
       kpi('calendar-clock', 'Próximos 7 dias', next7, toReview ? `${toReview} aguardando aprovação` : 'entregas previstas');
   }
@@ -566,45 +570,36 @@
         <p>${_inProduct().length ? 'Nenhum parceiro com esses filtros.' : `Nenhum parceiro fixo em ${esc(productById(_product)?.name || 'este produto')} ainda. Quando um negócio é fechado como Fixo no Pipeline, ele aparece aqui sozinho. RevShare, permuta e variável ficam de fora (escopo livre).`}</p>
         <button class="btn btn-theme" onclick="window._ptnNewPartner()"><i data-lucide="plus"></i> Cadastrar parceiro</button></div>`;
     }
-    const order = { onboarding: 0, active: 1, paused: 2, ended: 3 };
-    const sorted = [...list].sort((a, b) => (order[a.status] - order[b.status]) || a.name.localeCompare(b.name));
-    return `<div class="ptn-grid">${sorted.map(_cardHTML).join('')}</div>`;
+    // Lista compacta, agrupada por situação (ativos primeiro). O escopo
+    // detalhado fica no perfil, que abre ao clicar na linha.
+    const GROUPS = [['active', 'Ativos'], ['onboarding', 'Em onboarding'], ['paused', 'Pausados'], ['ended', 'Encerrados']];
+    const head = `<div class="ptn-pl ptn-pl-h" aria-hidden="true"><span>Parceiro</span><span>Escopo</span><span>Feitas</span><span>Próxima entrega</span><span></span></div>`;
+    return `<div class="ptn-tbl">${head}${GROUPS.map(([k, lbl]) => {
+      const g = list.filter(p => (p.status || 'active') === k).sort((x, y) => x.name.localeCompare(y.name));
+      if (!g.length) return '';
+      return `<div class="ptn-grp" style="--st:${P_STATUS[k].color}"><i></i>${lbl}<b>${g.length}</b></div>${g.map(_partnerRowHTML).join('')}`;
+    }).join('')}</div>`;
   }
 
-  function _cardHTML(p) {
-    const st = P_STATUS[p.status] || P_STATUS.active;
+  function _partnerRowHTML(p) {
     const pr = _progress(p, _month);
     const pct = pr.pct;
     const all = delivsOf(p.id);
     const late = all.filter(d => dStatus(d) === 'late').length;
     const next = all.filter(d => d.status === 'planned' && d.due_date >= _today()).sort((a, b) => a.due_date.localeCompare(b.due_date))[0];
     const owner = userById(p.owner);
-    const periodLbl = p.scope_mode === 'package' ? 'no pacote' : `em ${MONTHS[_month.getMonth()]}`;
-    const money = _dealTxt(p);
-    const meta = [p.agency, p.scope_mode === 'package' ? 'Pacote fechado' : 'Escopo mensal', money, p.end_date ? `até ${_fmt(p.end_date)}` : '']
+    const meta = [p.agency, p.scope_mode === 'package' ? 'Pacote' : 'Mensal', _dealTxt(p), p.end_date ? `até ${_fmt(p.end_date)}` : '']
       .filter(Boolean).map(esc).join(' · ');
     const initials = owner ? owner.name.split(' ').filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase() : '';
-    const tone = late ? 'late' : pr.target && pr.done >= pr.target ? 'done' : '';
-    return `<button class="ptn-card ${tone}" style="--st:${st.color}" onclick="window._ptnOpen('${p.id}')">
-      <div class="ptn-card-top">
-        <div class="ptn-card-id">
-          <div class="ptn-card-name">${esc(p.name)}</div>
-          <div class="ptn-card-meta">${meta}</div>
-        </div>
-        <span class="ptn-chip" style="--c:${st.color}">${st.label}</span>
-      </div>
-      ${pr.target ? `
-        <div>
-          <div class="ptn-prog-lbl"><span>${pr.done} entrega${pr.done === 1 ? '' : 's'} ${periodLbl}</span><strong>${pct}%</strong></div>
-          <div class="ptn-bar ${pct >= 100 ? 'full' : ''}"><i style="width:${pct}%"></i></div>
-        </div>
-        <div class="ptn-scope-mini">${pr.rows.map(r => `<span class="${r.done >= r.s.qty ? 'ok' : ''}"><i data-lucide="${kindOf(r.s.kind).icon}"></i>${esc(kindOf(r.s.kind).label)}${r.s.platform ? ' · ' + esc(r.s.platform) : ''} <b>${r.done}/${r.s.qty}</b></span>`).join('')}</div>`
-        : `<div class="ptn-noscope" role="button" tabindex="0" onclick="event.stopPropagation();window._ptnFullScope('${p.id}')" onkeydown="if(event.key==='Enter'){event.stopPropagation();event.preventDefault();window._ptnFullScope('${p.id}')}"><i data-lucide="list-plus"></i><span><b>Definir escopo</b>Colar a proposta ou montar o que ele precisa entregar</span><i data-lucide="arrow-right"></i></div>`}
-      <div class="ptn-card-foot">
-        ${late ? `<span class="ptn-late"><i data-lucide="alarm-clock"></i> ${late} atrasada${late > 1 ? 's' : ''}</span>` : ''}
-        <span class="ptn-next"><i data-lucide="calendar-clock"></i>${next ? `Próxima ${_fmt(next.due_date)} · ${esc(kindOf(next.kind).label)}` : 'Nada marcado'}</span>
-        ${owner ? `<span class="ptn-owner" title="Responsável: ${esc(owner.name)}">${esc(initials)}</span>` : ''}
-      </div>
+    const tone = late ? 'late' : pr.target && pct >= 100 ? 'done' : '';
+    return `<button class="ptn-pl ${tone}" onclick="window._ptnOpen('${p.id}')">
+      <span class="ptn-pl-id"><b>${esc(p.name)}</b><small>${meta}</small></span>
+      <span class="ptn-pl-prog">${pr.target
+        ? `<span class="ptn-bar ${pct >= 100 ? 'full' : ''}"><i style="width:${pct}%"></i></span><b>${pct}%</b>`
+        : `<em role="link" tabindex="0" onclick="event.stopPropagation();window._ptnFullScope('${p.id}')" onkeydown="if(event.key==='Enter'){event.stopPropagation();event.preventDefault();window._ptnFullScope('${p.id}')}"><i data-lucide="list-plus"></i>Definir escopo</em>`}</span>
+      <span class="ptn-pl-n">${pr.done}${late ? `<em class="ptn-pl-late" title="Atrasadas"><i data-lucide="alarm-clock"></i>${late}</em>` : ''}</span>
+      <span class="ptn-pl-next">${next ? `${_fmt(next.due_date)} · ${esc(kindOf(next.kind).label)}` : '<span class="ptn-pl-none">nada marcado</span>'}</span>
+      <span class="ptn-pl-own">${owner ? `<span class="ptn-owner" title="Responsável: ${esc(owner.name)}">${esc(initials)}</span>` : ''}<i data-lucide="chevron-right"></i></span>
     </button>`;
   }
 
