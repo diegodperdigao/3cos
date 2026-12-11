@@ -573,15 +573,15 @@
     // Lista compacta, agrupada por situação (ativos primeiro). O escopo
     // detalhado fica no perfil, que abre ao clicar na linha.
     const GROUPS = [['active', 'Ativos'], ['onboarding', 'Em onboarding'], ['paused', 'Pausados'], ['ended', 'Encerrados']];
-    const head = `<div class="ptn-row ptn-row-h" aria-hidden="true"><span>Parceiro</span><span>Escopo ${MONTHS[_month.getMonth()]}</span><span>Feitas</span><span>Próxima entrega</span><span></span></div>`;
+    const head = `<div class="ptn-pl ptn-pl-h" aria-hidden="true"><span>Parceiro</span><span>Escopo ${MONTHS[_month.getMonth()]}</span><span>Feitas</span><span>Próxima entrega</span><span></span></div>`;
     return `<div class="ptn-tbl">${head}${GROUPS.map(([k, lbl]) => {
       const g = list.filter(p => (p.status || 'active') === k).sort((x, y) => x.name.localeCompare(y.name));
       if (!g.length) return '';
-      return `<div class="ptn-grp" style="--st:${P_STATUS[k].color}"><i></i>${lbl}<b>${g.length}</b></div>${g.map(_rowHTML).join('')}`;
+      return `<div class="ptn-grp" style="--st:${P_STATUS[k].color}"><i></i>${lbl}<b>${g.length}</b></div>${g.map(_partnerRowHTML).join('')}`;
     }).join('')}</div>`;
   }
 
-  function _rowHTML(p) {
+  function _partnerRowHTML(p) {
     const pr = _progress(p, _month);
     const pct = pr.pct;
     const all = delivsOf(p.id);
@@ -592,14 +592,14 @@
       .filter(Boolean).map(esc).join(' · ');
     const initials = owner ? owner.name.split(' ').filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase() : '';
     const tone = late ? 'late' : pr.target && pct >= 100 ? 'done' : '';
-    return `<button class="ptn-row ${tone}" onclick="window._ptnOpen('${p.id}')">
-      <span class="ptn-row-id"><b>${esc(p.name)}</b><small>${meta}</small></span>
-      <span class="ptn-row-prog">${pr.target
+    return `<button class="ptn-pl ${tone}" onclick="window._ptnOpen('${p.id}')">
+      <span class="ptn-pl-id"><b>${esc(p.name)}</b><small>${meta}</small></span>
+      <span class="ptn-pl-prog">${pr.target
         ? `<span class="ptn-bar ${pct >= 100 ? 'full' : ''}"><i style="width:${pct}%"></i></span><b>${pct}%</b>`
         : `<em role="link" tabindex="0" onclick="event.stopPropagation();window._ptnFullScope('${p.id}')" onkeydown="if(event.key==='Enter'){event.stopPropagation();event.preventDefault();window._ptnFullScope('${p.id}')}"><i data-lucide="list-plus"></i>Definir escopo</em>`}</span>
-      <span class="ptn-row-n">${pr.done}${late ? `<em class="ptn-row-late" title="Atrasadas"><i data-lucide="alarm-clock"></i>${late}</em>` : ''}</span>
-      <span class="ptn-row-next">${next ? `${_fmt(next.due_date)} · ${esc(kindOf(next.kind).label)}` : '<span class="ptn-row-none">nada marcado</span>'}</span>
-      <span class="ptn-row-own">${owner ? `<span class="ptn-owner" title="Responsável: ${esc(owner.name)}">${esc(initials)}</span>` : ''}<i data-lucide="chevron-right"></i></span>
+      <span class="ptn-pl-n">${pr.done}${late ? `<em class="ptn-pl-late" title="Atrasadas"><i data-lucide="alarm-clock"></i>${late}</em>` : ''}</span>
+      <span class="ptn-pl-next">${next ? `${_fmt(next.due_date)} · ${esc(kindOf(next.kind).label)}` : '<span class="ptn-pl-none">nada marcado</span>'}</span>
+      <span class="ptn-pl-own">${owner ? `<span class="ptn-owner" title="Responsável: ${esc(owner.name)}">${esc(initials)}</span>` : ''}<i data-lucide="chevron-right"></i></span>
     </button>`;
   }
 
