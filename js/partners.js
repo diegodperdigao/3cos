@@ -945,25 +945,39 @@
     const int = (v) => Math.round(Number(v) || 0).toLocaleString('pt-BR');
     const brl = (v) => (Number(v) || 0).toLocaleString('pt-BR', { style: 'currency', currency: 'BRL' });
     const sum = (ch, k) => rows.filter(r => r.channel === ch).reduce((t, r) => t + (Number(r[k]) || 0), 0);
-    const KP = [['registrations', 'Cadastros', int], ['ftd', 'FTDs', int], ['deposits', 'Depósitos', brl], ['ngr', 'NGR', brl]];
-    const has = { link: !!p.utm_content, cupom: !!p.ref_code };
-    const col = (ch, lbl, icon, val) => `<div class="ptn-dly-col">
-        <div class="ptn-dly-h"><i data-lucide="${icon}"></i>${lbl}${val ? `<code>${esc(val)}</code>` : ''}</div>
-        ${has[ch] ? `<div class="ptn-dly-kpis">${KP.map(([k, l, f]) => `<div><small>${l}</small><b>${f(sum(ch, k))}</b></div>`).join('')}</div>`
+    // Sem NGR no backoffice (ex.: Naipe filtrada por UTM), mostra o Net cash
+    const noNgr = rows.length && rows.every(r => !Number(r.ngr));
+    const KP = [['registrations', 'Cadastros', int], ['ftd', 'FTDs', int], ['deposits', 'Depósitos', brl], noNgr ? ['net_cash', 'Net cash', brl] : ['ngr', 'NGR', brl]];
+    // Canais: link e cupom (backoffice) e, quando houver, tráfego pago (anúncios
+    // com a UTM do parceiro, ex.: Jon Vlogs na Naipe). Cupom só aparece se o
+    // parceiro tiver cupom ou dado de cupom.
+    const hasRows = (ch) => rows.some(r => r.channel === ch);
+    const chans = ['link', 'cupom', 'trafego'].filter(ch => ch === 'link' || hasRows(ch) || (ch === 'cupom' && p.ref_code));
+    const META = {
+      link: { lbl: hasRows('trafego') ? 'Link (orgânico)' : 'Link', icon: 'link', val: p.utm_content, ok: !!p.utm_content || hasRows('link') },
+      cupom: { lbl: 'Cupom', icon: 'ticket', val: p.ref_code, ok: !!p.ref_code || hasRows('cupom') },
+      trafego: { lbl: 'Tráfego pago', icon: 'megaphone', val: '', ok: true },
+    };
+    const col = (ch) => { const m = META[ch]; return `<div class="ptn-dly-col">
+        <div class="ptn-dly-h"><i data-lucide="${m.icon}"></i>${m.lbl}${m.val ? `<code>${esc(m.val)}</code>` : ''}</div>
+        ${m.ok ? `<div class="ptn-dly-kpis">${KP.map(([k, l, f]) => `<div><small>${l}</small><b>${f(sum(ch, k))}</b></div>`).join('')}</div>`
           : `<div class="ptn-hint">Sem ${ch === 'link' ? 'link' : 'cupom'} cadastrado. Preencha em Escopo e contrato › Contrato e dados.</div>`}
-      </div>`;
+      </div>`; };
     const days = [...new Set(rows.map(r => r.day))].sort().reverse();
     const cell = (d, ch, k, f) => { const r = rows.find(x => x.day === d && x.channel === ch); return `<td>${r ? f(r[k]) : '–'}</td>`; };
     const last = rows.reduce((t, r) => (r.synced_at > t ? r.synced_at : t), '');
     const prod = productById(p.product_id)?.name || 'casa';
+    const note = hasRows('trafego')
+      ? 'Orgânico é quem chegou pelo link do parceiro; tráfego pago é quem chegou pelos anúncios com a marca dele. Os dois somam no resultado.'
+      : 'Link e cupom são contados separados no backoffice: quem chegou pelo link e usou o cupom aparece nos dois.';
     return `<div class="ptn-d-sec first">
       <div class="ptn-d-sec-hdr"><span>Resultado na ${esc(prod)}</span>${nav}</div>
-      <div class="ptn-dly">${col('link', 'Link', 'link', p.utm_content)}${col('cupom', 'Cupom', 'ticket', p.ref_code)}</div>
-      <p class="ptn-dly-note"><i data-lucide="info"></i>Link e cupom são contados separados no backoffice: quem chegou pelo link e usou o cupom aparece nos dois. ${last ? `Atualizado em ${new Date(last).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}.` : 'Ainda sem dados neste mês.'}</p>
+      <div class="ptn-dly" style="grid-template-columns:repeat(${chans.length},minmax(0,1fr))">${chans.map(col).join('')}</div>
+      <p class="ptn-dly-note"><i data-lucide="info"></i>${note} ${last ? `Atualizado em ${new Date(last).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' })}.` : 'Ainda sem dados neste mês.'}</p>
       ${days.length ? `<div class="ptn-dly-tbl-wrap"><table class="ptn-dly-tbl">
-        <thead><tr><th rowspan="2">Dia</th><th colspan="3">Link</th><th colspan="3">Cupom</th></tr>
-          <tr><th>Cad.</th><th>FTD</th><th>Depósitos</th><th>Cad.</th><th>FTD</th><th>Depósitos</th></tr></thead>
-        <tbody>${days.map(d => `<tr><td>${d.slice(8, 10)}/${d.slice(5, 7)}</td>${cell(d, 'link', 'registrations', int)}${cell(d, 'link', 'ftd', int)}${cell(d, 'link', 'deposits', brl)}${cell(d, 'cupom', 'registrations', int)}${cell(d, 'cupom', 'ftd', int)}${cell(d, 'cupom', 'deposits', brl)}</tr>`).join('')}</tbody>
+        <thead><tr><th rowspan="2">Dia</th>${chans.map(ch => `<th colspan="3">${META[ch].lbl}</th>`).join('')}</tr>
+          <tr>${chans.map(() => '<th>Cad.</th><th>FTD</th><th>Depósitos</th>').join('')}</tr></thead>
+        <tbody>${days.map(d => `<tr><td>${d.slice(8, 10)}/${d.slice(5, 7)}</td>${chans.map(ch => cell(d, ch, 'registrations', int) + cell(d, ch, 'ftd', int) + cell(d, ch, 'deposits', brl)).join('')}</tr>`).join('')}</tbody>
       </table></div>` : ''}
     </div>`;
   }
