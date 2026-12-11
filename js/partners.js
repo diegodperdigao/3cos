@@ -573,7 +573,7 @@
     // Lista compacta, agrupada por situação (ativos primeiro). O escopo
     // detalhado fica no perfil, que abre ao clicar na linha.
     const GROUPS = [['active', 'Ativos'], ['onboarding', 'Em onboarding'], ['paused', 'Pausados'], ['ended', 'Encerrados']];
-    const head = `<div class="ptn-pl ptn-pl-h" aria-hidden="true"><span>Parceiro</span><span>Escopo ${MONTHS[_month.getMonth()]}</span><span>Feitas</span><span>Próxima entrega</span><span></span></div>`;
+    const head = `<div class="ptn-pl ptn-pl-h" aria-hidden="true"><span>Parceiro</span><span>Escopo</span><span>Feitas</span><span>Próxima entrega</span><span></span></div>`;
     return `<div class="ptn-tbl">${head}${GROUPS.map(([k, lbl]) => {
       const g = list.filter(p => (p.status || 'active') === k).sort((x, y) => x.name.localeCompare(y.name));
       if (!g.length) return '';
