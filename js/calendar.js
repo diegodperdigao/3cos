@@ -15,7 +15,7 @@
   let _month = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
   let _product = sessionStorage.getItem('cal_product') || 'all';
   let _showPlanned = sessionStorage.getItem('cal_planned') !== '0';
-  let _mode = sessionStorage.getItem('cal_mode') === 'days' ? 'days' : 'people'; // 'people' (por influenciador) | 'days' (agenda por dia)
+  let _mode = ['people', 'days'].includes(sessionStorage.getItem('cal_mode2')) ? sessionStorage.getItem('cal_mode2') : 'month'; // 'month' (grade) | 'people' (por influenciador) | 'days' (lista por dia)
   let _st = '';   // filtro de situação na visão por influenciador
   let _q = '';    // busca por nome/agência
 
@@ -75,8 +75,9 @@
         </div>
         <div class="ptn-toolbar">
           <div class="ptn-seg" role="tablist" aria-label="Visão">
+            <button data-m="month" class="${_mode === 'month' ? 'on' : ''}" onclick="window._calMode('month')"><i data-lucide="calendar-days"></i> Calendário</button>
             <button data-m="people" class="${_mode === 'people' ? 'on' : ''}" onclick="window._calMode('people')"><i data-lucide="users"></i> Por influenciador</button>
-            <button data-m="days" class="${_mode === 'days' ? 'on' : ''}" onclick="window._calMode('days')"><i data-lucide="calendar-days"></i> Por dia</button>
+            <button data-m="days" class="${_mode === 'days' ? 'on' : ''}" onclick="window._calMode('days')"><i data-lucide="list"></i> Lista por dia</button>
           </div>
           <label class="cal-switch"><input type="checkbox" ${_showPlanned ? 'checked' : ''} onchange="window._calPlanned(this.checked)"><span class="cal-switch-ui"></span> Mostrar previstas</label>
           <div class="ptn-month">
@@ -106,7 +107,7 @@
   window._calRefresh = () => { if (document.querySelector('#mod-calendar.active #cal-content')) _render(); };
   window._calMonth = (n) => { const t = new Date(); _month = n === 0 ? new Date(t.getFullYear(), t.getMonth(), 1) : new Date(_month.getFullYear(), _month.getMonth() + n, 1); _render(); };
   window._calProduct = (id) => { _product = id; sessionStorage.setItem('cal_product', id); _render(); };
-  window._calMode = (m) => { _mode = m; sessionStorage.setItem('cal_mode', m); document.querySelectorAll('#mod-calendar [data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === m)); _render(); };
+  window._calMode = (m) => { _mode = m; sessionStorage.setItem('cal_mode2', m); document.querySelectorAll('#mod-calendar [data-m]').forEach(b => b.classList.toggle('on', b.dataset.m === m)); _render(); };
   window._calSt = (k) => { _st = k; _render(); };
   let _qT = null;
   window._calQ = (v) => { _q = v; clearTimeout(_qT); _qT = setTimeout(() => { _render(); const i = document.getElementById('cal-q'); if (i) { i.focus(); i.setSelectionRange(i.value.length, i.value.length); } }, 180); };
@@ -150,7 +151,7 @@
 
     const c = document.getElementById('cal-content');
     if (!c) return;
-    c.innerHTML = _mode === 'days' ? _daysHTML(items) : _peopleHTML(items, people);
+    c.innerHTML = _mode === 'days' ? _daysHTML(items) : _mode === 'people' ? _peopleHTML(items, people) : _gridHTML(items);
     lucide.createIcons();
   }
 
@@ -183,6 +184,47 @@
     window._calPartner(d.partner_id);
     setTimeout(() => window._ptnOpenDelivery(id), 900);
   };
+
+  // ── CALENDÁRIO (grade do mês) ──
+  // Mês em semanas, de segunda a domingo. Cada dia lista quem entregou, um
+  // cartão por influenciador com o que postou. Clicando no cartão abre as
+  // entregas dele no dia; no número do dia, tudo do dia.
+  function _gridHTML(items) {
+    const y = _month.getFullYear(), m = _month.getMonth();
+    const first = new Date(y, m, 1), last = monthEnd(_month);
+    const start = new Date(y, m, 1 - ((first.getDay() + 6) % 7));
+    const end = new Date(y, m, last.getDate() + (6 - ((last.getDay() + 6) % 7)));
+    const today = iso(new Date());
+    const byDay = {};
+    items.forEach(x => (byDay[x.d.due_date] = byDay[x.d.due_date] || []).push(x));
+    const MAX = 3;
+    const cells = [];
+    for (let d = new Date(start); d <= end; d.setDate(d.getDate() + 1)) {
+      const k = iso(d); const out = d.getMonth() !== m; const we = ((d.getDay() + 6) % 7) >= 5;
+      const its = out ? [] : (byDay[k] || []);
+      const groups = _byPartner(its).sort((a, b) => b.done - a.done || a.p.name.localeCompare(b.p.name));
+      const nDone = its.filter(x => P().isDone(x.d)).length;
+      const pills = groups.slice(0, MAX).map(g => {
+        const done = g.done === g.items.length, late = g.items.some(d => P().dStatus(d) === 'late');
+        return `<button class="cal-ev ${done ? '' : late ? 'late' : 'planned'}" style="--c:${productColor(g.p.product_id)}" onclick="event.stopPropagation();window._calDay('${k}','${g.p.id}')" title="${esc(g.p.name)}: ${esc(_kindsTxt(g.items))}">
+          <b>${esc(g.p.name)}</b><span>${esc(_kindsShort(g.items))}</span></button>`;
+      }).join('');
+      cells.push(`<div class="cal-d ${out ? 'out' : ''} ${we ? 'we' : ''} ${k === today ? 'today' : ''} ${its.length ? 'has' : ''}" ${its.length ? `onclick="window._calDay('${k}')" title="Ver tudo de ${d.getDate()}/${m + 1}"` : ''}>
+        <div class="cal-d-hd"><span class="cal-d-n">${d.getDate()}</span>${nDone ? `<span class="cal-d-c">${nDone} entrega${nDone > 1 ? 's' : ''}</span>` : ''}</div>
+        ${pills}${groups.length > MAX ? `<span class="cal-ev-more">+${groups.length - MAX} influenciador${groups.length - MAX > 1 ? 'es' : ''}</span>` : ''}
+      </div>`);
+    }
+    const legend = products().filter(pr => _product === 'all' || pr.id === _product)
+      .map(pr => `<span><i style="background:${productColor(pr.id)}"></i>${esc(pr.name)}</span>`).join('');
+    return `<div class="cal-m">
+        <div class="cal-m-head">${WEEKDAYS.map(w => `<div>${w}</div>`).join('')}</div>
+        <div class="cal-m-grid">${cells.join('')}</div>
+      </div>
+      <div class="ptn-legend">${legend}<span><i class="cal-tl-key planned"></i>Prevista</span><span><i class="cal-tl-key late"></i>Atrasada</span>
+        <span class="cal-legend-heat">Clique num influenciador para ver o que ele postou no dia, ou no dia para ver todos.</span></div>`;
+  }
+  // "2 Stories · Live" (abreviado para caber no cartão)
+  const _kindsShort = (ds) => _countKinds(ds).map(([k, n]) => `${n > 1 ? n + ' ' : ''}${P().kindOf(k).label}`).join(' · ');
 
   // ── POR INFLUENCIADOR ──
   // Todos os parceiros ativos no mês (mesmo quem não entregou nada), com o %
