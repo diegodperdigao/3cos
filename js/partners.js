@@ -582,41 +582,28 @@
   }
 
   function _partnerCardHTML(p) {
-    const st = P_STATUS[p.status] || P_STATUS.active;
     const s = _profileStats(p);
     const pr = s.pr, pct = s.pct;
-    const all = delivsOf(p.id);
-    const late = all.filter(d => dStatus(d) === 'late').length;
-    const next = all.filter(d => d.status === 'planned' && d.due_date >= _today()).sort((a, b) => a.due_date.localeCompare(b.due_date))[0];
-    const owner = userById(p.owner);
+    const late = delivsOf(p.id).filter(d => dStatus(d) === 'late').length;
     const res = resultOf(p.id, _month);
-    const isPkg = p.scope_mode === 'package';
     const initials = p.name.split(/[\s_]+/).filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase();
-    const meta = [p.agency, isPkg ? 'Pacote' : 'Mensal', p.end_date ? `até ${_fmt(p.end_date)}` : ''].filter(Boolean).map(esc).join(' · ');
-    const money = _dealTxt(p);
+    const meta = [p.agency, _dealTxt(p)].filter(Boolean).map(esc).join(' · ');
     const tone = late ? 'late' : pr.target && pct >= 100 ? 'done' : '';
-    const stat = (lbl, val, sub) => `<div><small>${lbl}</small><b>${val}</b>${sub ? `<em>${sub}</em>` : ''}</div>`;
-    const foot = late ? `<span class="ptn-pc-late"><i data-lucide="alarm-clock"></i>${late} atrasada${late > 1 ? 's' : ''}</span>`
-      : next ? `<span><i data-lucide="calendar-clock"></i>Próxima ${_fmt(next.due_date)} · ${esc(kindOf(next.kind).label)}</span>`
-      : s.last ? `<span><i data-lucide="check"></i>Última entrega ${_fmt(s.last)}</span>`
-      : `<span class="ptn-pc-mute"><i data-lucide="calendar-clock"></i>Nada marcado</span>`;
-    return `<button class="ptn-pc ${tone}" style="--st:${st.color}" onclick="window._ptnOpen('${p.id}')">
+    const stat = (lbl, val) => `<div><b>${val}</b><small>${lbl}</small></div>`;
+    return `<button class="ptn-pc ${tone}" onclick="window._ptnOpen('${p.id}')">
       <div class="ptn-pc-top">
         <span class="ptn-pc-av">${esc(initials)}</span>
-        <span class="ptn-pc-id"><b>${esc(p.name)}</b><small>${meta}</small></span>
-        <span class="ptn-chip" style="--c:${st.color}">${st.label}</span>
+        <span class="ptn-pc-id"><b>${esc(p.name)}</b>${meta ? `<small>${meta}</small>` : ''}</span>
+        ${late ? `<span class="ptn-pc-late" title="Entregas atrasadas"><i data-lucide="alarm-clock"></i>${late}</span>` : ''}
       </div>
-      ${money ? `<div class="ptn-pc-deal">${esc(money)}</div>` : ''}
       <div class="ptn-pc-prog">${pr.target
-        ? `<div class="ptn-pc-prog-l"><span>Escopo ${isPkg ? 'do pacote' : 'de ' + MONTHS[_month.getMonth()].toLowerCase()}</span><b>${pct}%</b></div>
-           <span class="ptn-bar ${pct >= 100 ? 'full' : ''}"><i style="width:${pct}%"></i></span>`
+        ? `<span class="ptn-bar ${pct >= 100 ? 'full' : ''}"><i style="width:${pct}%"></i></span><b>${pct}%</b>`
         : `<em role="link" tabindex="0" onclick="event.stopPropagation();window._ptnFullScope('${p.id}')" onkeydown="if(event.key==='Enter'){event.stopPropagation();event.preventDefault();window._ptnFullScope('${p.id}')}"><i data-lucide="list-plus"></i>Definir escopo</em>`}</div>
       <div class="ptn-pc-stats">
-        ${stat('Entregas', _int(s.done), s.toApprove ? `${s.toApprove} a aprovar` : '')}
-        ${stat('Views', s.views ? _compact(s.views) : '–', s.clicks ? `${_int(s.clicks)} cliques` : '')}
-        ${stat('Cadastros', res && res.registrations ? _int(res.registrations) : '–', res && res.ftd ? `${_int(res.ftd)} FTDs` : '')}
+        ${stat('entregas', _int(s.done))}
+        ${stat('views', s.views ? _compact(s.views) : '–')}
+        ${stat('cadastros', res && res.registrations ? _int(res.registrations) : '–')}
       </div>
-      <div class="ptn-pc-foot">${foot}${owner ? `<span class="ptn-owner" title="Responsável: ${esc(owner.name)}">${esc(owner.name.split(' ').filter(Boolean).slice(0, 2).map(w => w[0]).join('').toUpperCase())}</span>` : ''}</div>
     </button>`;
   }
 
