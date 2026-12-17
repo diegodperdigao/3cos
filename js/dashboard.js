@@ -243,11 +243,13 @@
     const el = document.getElementById('dash-aff-kpis');
     const sub = document.getElementById('dash-aff-sub');
     if (sub) sub.textContent = hasData
-      ? `${_periodLabel()} · ${_bp() ? `${cur.affiliates.size} afiliado${cur.affiliates.size === 1 ? '' : 's'}` : 'separado por marca'}`
+      ? `${_periodLabel()} · ${_bp() ? `${cur.affiliates.size} parceiro${cur.affiliates.size === 1 ? '' : 's'} com resultado` : 'separado por marca'}`
       : 'nenhum resultado lançado ainda';
     if (!el) return;
     el.hidden = !hasData || (!cur.deposits && !cur.registrations && !cur.ftd && !cur.ngr);
-    if (!_bp()) { _renderBrandTable(el); return; }
+    // Um bloco por marca: resultado do período + quem trouxe (parceiros)
+    el.classList.remove('dash-kpi-row'); el.classList.add('dash-brs');
+    _renderBrandBlocks(el); return;
     const deltaHTML = (d) => F.period === 'all' ? `<div class="dash-kpi-delta">todo histórico</div>` : `
         <div class="dash-kpi-delta ${d > 0 ? 'pos' : d < 0 ? 'neg' : ''}">
           <i data-lucide="${d >= 0 ? 'arrow-up-right' : 'arrow-down-right'}"></i>
@@ -318,6 +320,85 @@
         <div class="dash-kpi-sub">${k.customers} clientes ativos</div>
       </div>
     `;
+    if (window.lucide) lucide.createIcons();
+  }
+
+  // Resultado de cada marca no período e os parceiros que trouxeram (ranking)
+  const _openAll = new Set();
+  window._dashToggleAll = (b) => { _openAll.has(b) ? _openAll.delete(b) : _openAll.add(b); _renderAffiliateKPIs(); };
+  window._dashOpenPartner = (id) => {
+    const p = (STATE.crm?.partners || []).find(x => x.id === id);
+    if (!p || !window._ptnOpen) return;
+    window._ptnOpen(id, 'resultados');
+  };
+  function _renderBrandBlocks(el) {
+    const { start, end } = _periodWindow();
+    const periodDays = Math.max(1, Math.round((end - start) / 86400000));
+    const prevStart = new Date(start); prevStart.setDate(prevStart.getDate() - periodDays);
+    const prevEnd = new Date(start); prevEnd.setDate(prevEnd.getDate() - 1);
+    const all = F.period === 'all';
+    const s0 = all ? null : AFF.dateKey(start), e0 = AFF.dateKey(end);
+    const partners = new Map((STATE.crm?.partners || []).map(p => [p.id, p]));
+    const affs = new Map((STATE.affiliates || []).map(a => [a.id, a]));
+    const nameOf = (id) => { const k = String(id || ''); return k.startsWith('ptn:') ? (partners.get(k.slice(4))?.name || 'Parceiro removido') : (affs.get(k)?.name || k || 'Sem identificação'); };
+    const dl = (c, p) => {
+      if (all) return '<em>todo o histórico</em>';
+      if (!(p > 0)) return c ? '<em>sem base anterior</em>' : '<em>&nbsp;</em>';
+      const v = _delta(c, p);
+      return `<em class="${v > 0 ? 'pos' : v < 0 ? 'neg' : ''}">${v > 0 ? '+' : ''}${v}% vs período anterior</em>`;
+    };
+    const blocks = _brands().map(b => {
+      const rows = _affRows(s0, e0).filter(r => String(r.brand || '') === b.name);
+      const c = AFF.sum(rows);
+      const p = all ? AFF.sum([]) : AFF.sum(_affRows(AFF.dateKey(prevStart), AFF.dateKey(prevEnd)).filter(r => String(r.brand || '') === b.name));
+      // por parceiro
+      const by = new Map();
+      rows.forEach(r => {
+        const k = String(r.affiliateId || '');
+        const t = by.get(k) || { id: k, deposits: 0, registrations: 0, ftd: 0, ngr: 0 };
+        t.deposits += Number(r.deposits) || 0; t.registrations += Number(r.registrations) || 0;
+        t.ftd += Number(r.ftd) || 0; t.ngr += Number(r.netRev) || 0;
+        by.set(k, t);
+      });
+      const list = [...by.values()].filter(x => x.deposits || x.registrations || x.ftd || x.ngr)
+        .sort((x, y) => (y.deposits - x.deposits) || (y.registrations - x.registrations));
+      const open = _openAll.has(b.name), LIM = 8;
+      const shown = open ? list : list.slice(0, LIM);
+      const top = list.length ? list[0].deposits || 1 : 1;
+      const share = (v, t) => t ? Math.round(v / t * 100) : 0;
+      const top3 = list.slice(0, 3).reduce((t, x) => t + x.deposits, 0);
+      const kpi = (lbl, val, sub, cls = '') => `<div class="dash-br-kpi ${cls}"><small>${lbl}</small><b>${val}</b>${sub}</div>`;
+      const row = (x, i) => {
+        const pid = x.id.startsWith('ptn:') ? x.id.slice(4) : '';
+        const pr = partners.get(pid);
+        return `<tr ${pid ? `onclick="window._dashOpenPartner('${pid}')" class="link"` : ''}>
+          <td class="rk">${i + 1}</td>
+          <td class="nm"><b>${_esc(nameOf(x.id))}</b>${pr?.agency ? `<small>${_esc(pr.agency)}</small>` : ''}</td>
+          <td><span class="dash-br-bar"><i style="width:${Math.max(2, Math.round(x.deposits / top * 100))}%;background:${b.color}"></i></span></td>
+          <td><b>${_fmt(x.deposits)}</b><small>${share(x.deposits, c.deposits)}% do total</small></td>
+          <td>${_fmtInt(x.registrations)}</td>
+          <td>${_fmtInt(x.ftd)}</td>
+          <td class="${x.ngr < 0 ? 'neg' : ''}">${x.ngr ? _fmt(x.ngr) : '—'}</td>
+        </tr>`;
+      };
+      return `<section class="dash-br" style="--bc:${b.color}">
+        <header class="dash-br-head">${b.p ? prodMark(b.p, 26) : ''}<h3>${_esc(b.name)}</h3>
+          <span>${list.length} parceiro${list.length === 1 ? '' : 's'} com resultado${list.length > 2 && c.deposits ? ` · os 3 maiores trazem ${share(top3, c.deposits)}% dos depósitos` : ''}</span></header>
+        <div class="dash-br-kpis">
+          ${kpi('Depósitos', _fmt(c.deposits), dl(c.deposits, p.deposits), 'big')}
+          ${kpi('Cadastros', _fmtInt(c.registrations), dl(c.registrations, p.registrations))}
+          ${kpi('FTDs', _fmtInt(c.ftd), dl(c.ftd, p.ftd))}
+          ${kpi('Conversão', c.registrations ? Math.round(c.ftd / c.registrations * 100) + '%' : '—', '<em>cadastro → FTD</em>')}
+          ${kpi('Lucro (NGR)', c.ngr ? _fmt(c.ngr) : '—', c.ngr ? dl(c.ngr, p.ngr) : '<em>sem NGR no backoffice</em>', c.ngr < 0 ? 'neg' : '')}
+        </div>
+        ${list.length ? `<div class="dash-br-who"><div class="dash-br-who-h">Quem trouxe o resultado</div>
+          <table class="dash-br-tbl"><thead><tr><th></th><th>Parceiro</th><th></th><th>Depósitos</th><th>Cadastros</th><th>FTDs</th><th>NGR</th></tr></thead>
+          <tbody>${shown.map(row).join('')}</tbody></table>
+          ${list.length > LIM ? `<button class="dash-br-more" onclick="window._dashToggleAll('${_esc(b.name)}')">${open ? 'Mostrar só os 8 maiores' : `Ver todos os ${list.length} parceiros`}</button>` : ''}</div>`
+          : '<div class="dash-br-empty">Nenhum parceiro com resultado no período.</div>'}
+      </section>`;
+    });
+    el.innerHTML = blocks.join('') || '<div class="dash-br-empty">Nenhum resultado no período.</div>';
     if (window.lucide) lucide.createIcons();
   }
 
