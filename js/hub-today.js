@@ -121,7 +121,7 @@
     const brl = (v) => { const n = Number(v) || 0; return Math.abs(n) >= 1e6 ? 'R$ ' + (n / 1e6).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + ' mi' : Math.abs(n) >= 1e4 ? 'R$ ' + (n / 1e3).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mil' : n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 }); };
     const delta = (c, p) => {
       if (!has) return '<em>&nbsp;</em>';
-      if (!(p > 0)) return '<em>sem base no mês anterior</em>';
+      if (!(p > 0)) return '<em>sem base anterior</em>';
       const v = Math.round((c - p) / p * 100);
       return `<em class="${v > 0 ? 'up' : v < 0 ? 'down' : ''}">${v > 0 ? '+' : ''}${v}% vs ${MONTHS[(m + 11) % 12].slice(0, 3)}</em>`;
     };
