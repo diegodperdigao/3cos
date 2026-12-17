@@ -369,6 +369,10 @@
           <span class="ag${d >= 7 ? ' late' : ''}">${ago(d)}</span>
         </button>`;
       };
+      if (!cards.length) return `<section class="dash-com" style="--bc:${color}">
+        <header class="dash-com-head" style="border-bottom:0">${p ? prodMark(p, 24) : ''}<h3>${_esc(name)}</h3><span>pipeline vazia, nenhuma negociação cadastrada</span>
+          <button class="dash-com-go" onclick="window._dashOpenPipeline('${sc}','${p?.id || ''}')">Abrir pipeline <i data-lucide="arrow-right"></i></button></header>
+      </section>`;
       return `<section class="dash-com" style="--bc:${color}">
         <header class="dash-com-head">${p ? prodMark(p, 24) : ''}<h3>${_esc(name)}</h3>
           <span>${_fmtInt(open.length)} negociaç${open.length === 1 ? 'ão' : 'ões'} em aberto</span>
