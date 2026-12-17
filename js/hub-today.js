@@ -65,6 +65,8 @@
       won: cards.filter(c => isWon(c) && inMonth(c.closed_at || c.updated_at)).length,
       partners: P.length,
       delivDone: month.filter(done).length, delivAll: month.length,
+      // % do escopo cumprido (média dos parceiros em operação com escopo)
+      scope: (() => { if (!window.PTN?.progress) return null; const pr = live.map(p => PTN.progress(p, m0)).filter(x => x.target); return pr.length ? Math.round(pr.reduce((t, x) => t + x.pct, 0) / pr.length) : null; })(),
       late: D.filter(d => d.status === 'planned' && d.due_date && d.due_date < today).length,
       // a pagar no mês (Fixo = valor; Mínimo garantido = o maior entre mínimo e % da receita)
       invest: live.reduce((t, p) => t + (window.PTN?.payOf ? PTN.payOf(p, m0).value : (Number(p.monthly_value) || 0)), 0),
@@ -92,7 +94,7 @@
       <span class="hubt-brand-sec"><span class="hubt-brand-lbl">Pipeline</span><span class="hubt-brand-stats">
         ${stat(vc(fmtInt(s.open)), 'em aberto')}${stat(vc(fmtInt(s.newLeads)), 'novos no mês', '', 'novos')}${stat(vc(fmtInt(s.won)), 'fechados no mês', '', 'fechados')}</span></span>
       <span class="hubt-brand-sec"><span class="hubt-brand-lbl">Parceiros</span><span class="hubt-brand-stats">
-        ${stat(v(fmtInt(s.partners)), 'em operação')}${stat(v(`${s.delivDone}/${s.delivAll}`), 'entregas no mês', '', 'entregas')}${stat(v(fmtInt(s.late)), s.late === 1 ? 'atrasada' : 'atrasadas', s.late && !ld ? 'late' : '')}</span></span>
+        ${stat(v(fmtInt(s.partners)), 'em operação')}${stat(v(s.scope == null ? '—' : `${s.scope}%`), 'escopo cumprido', '', 'escopo')}${stat(v(fmtInt(s.late)), s.late === 1 ? 'atrasada' : 'atrasadas', s.late && !ld ? 'late' : '')}</span></span>
     </button>`;
   }
 
@@ -181,7 +183,8 @@
       stage.insertBefore(el, strip);
     }
     const list = products();
-    el.innerHTML = _results(now) + (list.length
+    // Sem total geral no topo: resultados ficam separados por marca (somar marcas distorce)
+    el.innerHTML = (list.length
       ? `<div class="hubt-sec-hdr hubt-brands-hdr"><span>Marcas</span><i>${MONTHS[now.getMonth()]} até hoje · clique para entrar</i></div>
          <section class="hubt-brands" data-n="${list.length}" aria-label="Marcas">${list.map(pr => _card(pr, today)).join('')}</section>
          ${_todayDeliveries(today)}`
