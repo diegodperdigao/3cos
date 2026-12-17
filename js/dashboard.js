@@ -19,15 +19,15 @@
     const p = _bp(), all = AFF.all();
     if (p) return all.filter(r => String(r.brand || '').toLowerCase() === String(p.name || '').toLowerCase());
     // No 3C: só marcas visíveis (oculta em Configurações > Produtos fica de fora)
-    const hidden = new Set((STATE.crm?.products || []).filter(x => x.status === 'inactive').map(x => String(x.name || '').toLowerCase()));
-    return hidden.size ? all.filter(r => !hidden.has(String(r.brand || '').toLowerCase())) : all;
+    const vis = new Set((STATE.crm?.products || []).filter(x => x.status !== 'inactive').map(x => String(x.name || '').toLowerCase()));
+    return all.filter(r => vis.has(String(r.brand || '').toLowerCase()));
   };
   // Marcas na ordem do sistema, para segmentar resultados no 3C (nunca somar marcas)
   const _brands = () => {
     const vis = window.visibleProducts ? visibleProducts(STATE.crm?.products || []) : (STATE.crm?.products || []);
     const names = new Set(_affAll().map(r => String(r.brand || 'Outros')));
     const list = vis.filter(p => names.has(p.name)).map(p => ({ name: p.name, color: (window.brandMeta ? brandMeta(p).accent : '') || prodColor(p), p }));
-    names.forEach(n => { if (!list.some(b => b.name === n)) list.push({ name: n, color: cssVar('--text3', '#8a919e') }); });
+    // Só marcas cadastradas (relatório de casa antiga sem produto fica de fora)
     return list;
   };
   const _affRows = (s, e) => _affAll().filter(r => {
@@ -331,6 +331,7 @@
     const of = (name, s0, e0) => AFF.sum(_affRows(s0, e0).filter(r => String(r.brand || 'Outros') === name));
     const d = (c, p) => {
       if (all) return '';
+      if (!(p > 0)) return c ? '<em>sem base anterior</em>' : '<em>&nbsp;</em>';
       const v = _delta(c, p);
       return `<em class="${v > 0 ? 'pos' : v < 0 ? 'neg' : ''}">${v >= 0 ? '+' : ''}${v}%</em>`;
     };

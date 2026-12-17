@@ -8326,3 +8326,6 @@ html.boot-mod #hub{display:none !important;}
 .dash-bt td em.neg{color:var(--red);}
 .dash-bt-note{font-size:11px;color:var(--text3);margin:8px 2px 0;}
 @media (max-width:760px){ .dash-bt-wrap{overflow-x:auto;} .dash-bt th,.dash-bt td{padding:10px 12px;} }
+.dash-bt th,.dash-bt-name{text-transform:none;}
+.dash-bt thead th{text-transform:uppercase;}
+.dash-bt tbody th small{text-transform:none;letter-spacing:0;}
