@@ -8293,3 +8293,5 @@ html.boot-mod #hub{display:none !important;}
 .st-product-order .hdr-icon-btn svg{width:13px;height:13px;}
 .st-product-order .hdr-icon-btn:disabled{opacity:.3;pointer-events:none;}
 .st-product-order span{min-width:20px;text-align:center;}
+.st-product-actions .btn.st-prod-ic{padding:4px 7px;}
+.st-product-actions .btn.st-prod-ic svg{margin-right:0;}

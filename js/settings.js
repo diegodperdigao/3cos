@@ -122,8 +122,8 @@ function _renderProductsGrid() {
           <button class="hdr-icon-btn" ${i === sorted.length - 1 ? 'disabled' : ''} onclick="window._prodMove('${p.id}',1)" title="Mover para depois" aria-label="Mover ${_escapeHTML(p.name)} para depois"><i data-lucide="arrow-right"></i></button>
         </span>
         <button class="btn btn-ghost" onclick="window._prodToggleHidden('${p.id}')"><i data-lucide="${p.status === 'inactive' ? 'eye' : 'eye-off'}" style="width:12px;height:12px"></i> ${p.status === 'inactive' ? 'Mostrar' : 'Ocultar'}</button>
-        <button class="btn btn-ghost" onclick="window._prodOpenEdit('${p.id}')"><i data-lucide="pencil" style="width:12px;height:12px"></i> Editar</button>
-        <button class="btn btn-ghost" style="color:var(--red)" onclick="window._prodDelete('${p.id}')"><i data-lucide="trash" style="width:12px;height:12px"></i> Excluir</button>
+        <button class="btn btn-ghost st-prod-ic" onclick="window._prodOpenEdit('${p.id}')" title="Editar" aria-label="Editar ${_escapeHTML(p.name)}"><i data-lucide="pencil" style="width:13px;height:13px"></i></button>
+        <button class="btn btn-ghost st-prod-ic" style="color:var(--red)" onclick="window._prodDelete('${p.id}')" title="Excluir" aria-label="Excluir ${_escapeHTML(p.name)}"><i data-lucide="trash" style="width:13px;height:13px"></i></button>
       </div>
     </div>
   `).join('');
