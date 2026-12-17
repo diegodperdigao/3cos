@@ -103,25 +103,63 @@ function _renderProductsGrid() {
     grid.innerHTML = '<div style="text-align:center;padding:30px;color:var(--text3);font-size:12px;grid-column:1/-1">Nenhum produto cadastrado ainda.</div>';
     return;
   }
-  grid.innerHTML = products.map(p => `
-    <div class="st-product-card" style="--prod-c:${p.color || '#94a3b8'}">
+  const sorted = window.sortProducts ? sortProducts(products) : products;
+  grid.innerHTML = sorted.map((p, i) => `
+    <div class="st-product-card ${p.status === 'inactive' ? 'is-hidden' : ''}" style="--prod-c:${p.color || '#94a3b8'}">
       <div class="st-product-head">
         ${prodMark(p, 36)}
         <div class="st-product-info">
           <div class="st-product-name">${_escapeHTML(p.name)}</div>
           ${p.category ? `<div class="st-product-cat">${_escapeHTML(p.category)}</div>` : ''}
         </div>
-        <div class="st-product-status ${p.status}">${p.status === 'active' ? 'Ativo' : p.status === 'inactive' ? 'Inativo' : 'Planejamento'}</div>
+        <div class="st-product-status ${p.status}">${p.status === 'active' ? 'Ativo' : p.status === 'inactive' ? 'Oculto' : 'Planejamento'}</div>
       </div>
       ${p.description ? `<div class="st-product-desc">${_escapeHTML(p.description)}</div>` : ''}
       <div class="st-product-actions">
-        <button class="btn btn-ghost" onclick="window._prodOpenEdit('${p.id}')"><i data-lucide="pencil" style="width:12px;height:12px"></i> Editar</button>
-        <button class="btn btn-ghost" style="color:var(--red)" onclick="window._prodDelete('${p.id}')"><i data-lucide="trash" style="width:12px;height:12px"></i> Excluir</button>
+        <span class="st-product-order">
+          <button class="hdr-icon-btn" ${i === 0 ? 'disabled' : ''} onclick="window._prodMove('${p.id}',-1)" title="Mover para antes" aria-label="Mover ${_escapeHTML(p.name)} para antes"><i data-lucide="arrow-left"></i></button>
+          <span>${i + 1}º</span>
+          <button class="hdr-icon-btn" ${i === sorted.length - 1 ? 'disabled' : ''} onclick="window._prodMove('${p.id}',1)" title="Mover para depois" aria-label="Mover ${_escapeHTML(p.name)} para depois"><i data-lucide="arrow-right"></i></button>
+        </span>
+        <button class="btn btn-ghost" onclick="window._prodToggleHidden('${p.id}')"><i data-lucide="${p.status === 'inactive' ? 'eye' : 'eye-off'}" style="width:12px;height:12px"></i> ${p.status === 'inactive' ? 'Mostrar' : 'Ocultar'}</button>
+        <button class="btn btn-ghost st-prod-ic" onclick="window._prodOpenEdit('${p.id}')" title="Editar" aria-label="Editar ${_escapeHTML(p.name)}"><i data-lucide="pencil" style="width:13px;height:13px"></i></button>
+        <button class="btn btn-ghost st-prod-ic" style="color:var(--red)" onclick="window._prodDelete('${p.id}')" title="Excluir" aria-label="Excluir ${_escapeHTML(p.name)}"><i data-lucide="trash" style="width:13px;height:13px"></i></button>
       </div>
     </div>
   `).join('');
   lucide.createIcons();
 }
+
+// Marca oculta = status 'inactive': some do menu, do Início, das abas de
+// Parceiros/Calendário, da pipeline e dos filtros. Os dados continuam salvos.
+function _prodAfterChange() {
+  _renderProductsGrid();
+  if (window.renderSide) renderSide();
+  try { localStorage.setItem('3c_cache_brands', JSON.stringify({ products: STATE.crm.products, stages: STATE.crm.stages || [] })); } catch (_) {}
+}
+window._prodToggleHidden = async (id) => {
+  const p = (STATE.crm?.products || []).find(x => x.id === id);
+  if (!p) return;
+  const hide = p.status !== 'inactive';
+  try {
+    await CRM.products.update(id, { status: hide ? 'inactive' : 'active' });
+    toast(hide ? `${p.name} oculta do sistema` : `${p.name} visível de novo`, 's');
+    _prodAfterChange();
+  } catch (e) { toast('Erro: ' + (e?.message || 'desconhecido'), 'e'); }
+};
+// Ordem: grava position 1..n na ordem atual, com a marca trocada de lugar
+window._prodMove = async (id, dir) => {
+  const list = sortProducts(STATE.crm?.products || []);
+  const i = list.findIndex(p => p.id === id), j = i + dir;
+  if (i < 0 || j < 0 || j >= list.length) return;
+  [list[i], list[j]] = [list[j], list[i]];
+  try {
+    for (let k = 0; k < list.length; k++) {
+      if (list[k].position !== k + 1) await CRM.products.update(list[k].id, { position: k + 1 });
+    }
+    _prodAfterChange();
+  } catch (e) { toast('Erro: ' + (e?.message || 'desconhecido'), 'e'); }
+};
 
 // Paleta sugerida: neons da arte 3C (docs/referencias/2026-11-11-marca-3c.md)
 const _PROD_SWATCHES = ['#9b5cff', '#8fe33a', '#ff8a1f', '#f0389b', '#ff2e63', '#2fb8ff', '#ffd23f', '#14b8a6'];

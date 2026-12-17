@@ -43,7 +43,7 @@
   // Registra a pipeline de cada produto que já tem etapas no banco
   function _syncProductScopes() {
     const stages = STATE.crm?.stages || [];
-    const prods = STATE.crm?.products || [];
+    const prods = (STATE.crm?.products || []).filter(p => p.status !== 'inactive');
     (window.sortProducts ? sortProducts(prods) : prods).forEach(p => {
       const sc = _slug(p.name);
       if (!sc || sc === 'b2b' || sc === 'b2c' || !stages.some(s => s.scope === sc)) return;
