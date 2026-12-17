@@ -17,7 +17,18 @@
   const _bp = () => (window.brandProduct ? brandProduct() : null);
   const _affAll = () => {
     const p = _bp(), all = AFF.all();
-    return p ? all.filter(r => String(r.brand || '').toLowerCase() === String(p.name || '').toLowerCase()) : all;
+    if (p) return all.filter(r => String(r.brand || '').toLowerCase() === String(p.name || '').toLowerCase());
+    // No 3C: só marcas visíveis (oculta em Configurações > Produtos fica de fora)
+    const hidden = new Set((STATE.crm?.products || []).filter(x => x.status === 'inactive').map(x => String(x.name || '').toLowerCase()));
+    return hidden.size ? all.filter(r => !hidden.has(String(r.brand || '').toLowerCase())) : all;
+  };
+  // Marcas na ordem do sistema, para segmentar resultados no 3C (nunca somar marcas)
+  const _brands = () => {
+    const vis = window.visibleProducts ? visibleProducts(STATE.crm?.products || []) : (STATE.crm?.products || []);
+    const names = new Set(_affAll().map(r => String(r.brand || 'Outros')));
+    const list = vis.filter(p => names.has(p.name)).map(p => ({ name: p.name, color: (window.brandMeta ? brandMeta(p).accent : '') || prodColor(p), p }));
+    names.forEach(n => { if (!list.some(b => b.name === n)) list.push({ name: n, color: cssVar('--text3', '#8a919e') }); });
+    return list;
   };
   const _affRows = (s, e) => _affAll().filter(r => {
     const d = String(r.date || '').substring(0, 10);
@@ -90,7 +101,7 @@
         <div class="dash-charts-grid">
           <div class="dash-chart-card">
             <div class="dash-chart-hdr">
-              <h3>NGR por mês</h3>
+              <h3>NGR por mês${_bp() ? '' : ' e marca'}</h3>
               <span class="dash-chart-sub" id="dash-ngr-sub">—</span>
             </div>
             <canvas id="dash-chart-ngr" height="180"></canvas>
@@ -232,10 +243,11 @@
     const el = document.getElementById('dash-aff-kpis');
     const sub = document.getElementById('dash-aff-sub');
     if (sub) sub.textContent = hasData
-      ? `${_periodLabel()} · ${cur.affiliates.size} afiliado${cur.affiliates.size === 1 ? '' : 's'} · ${cur.brands.size} marca${cur.brands.size === 1 ? '' : 's'}`
+      ? `${_periodLabel()} · ${_bp() ? `${cur.affiliates.size} afiliado${cur.affiliates.size === 1 ? '' : 's'}` : 'separado por marca'}`
       : 'nenhum resultado lançado ainda';
     if (!el) return;
     el.hidden = !hasData || (!cur.deposits && !cur.registrations && !cur.ftd && !cur.ngr);
+    if (!_bp()) { _renderBrandTable(el); return; }
     const deltaHTML = (d) => F.period === 'all' ? `<div class="dash-kpi-delta">todo histórico</div>` : `
         <div class="dash-kpi-delta ${d > 0 ? 'pos' : d < 0 ? 'neg' : ''}">
           <i data-lucide="${d >= 0 ? 'arrow-up-right' : 'arrow-down-right'}"></i>
@@ -309,6 +321,37 @@
     if (window.lucide) lucide.createIcons();
   }
 
+  // 3C: uma linha por marca, sem total geral (somar marcas diferentes distorce)
+  function _renderBrandTable(el) {
+    const { start, end } = _periodWindow();
+    const periodDays = Math.max(1, Math.round((end - start) / 86400000));
+    const prevStart = new Date(start); prevStart.setDate(prevStart.getDate() - periodDays);
+    const prevEnd = new Date(start); prevEnd.setDate(prevEnd.getDate() - 1);
+    const all = F.period === 'all';
+    const of = (name, s0, e0) => AFF.sum(_affRows(s0, e0).filter(r => String(r.brand || 'Outros') === name));
+    const d = (c, p) => {
+      if (all) return '';
+      const v = _delta(c, p);
+      return `<em class="${v > 0 ? 'pos' : v < 0 ? 'neg' : ''}">${v >= 0 ? '+' : ''}${v}%</em>`;
+    };
+    const rows = _brands().map(b => {
+      const c = of(b.name, all ? null : AFF.dateKey(start), AFF.dateKey(end));
+      const p = all ? AFF.sum([]) : of(b.name, AFF.dateKey(prevStart), AFF.dateKey(prevEnd));
+      return `<tr style="--bc:${b.color}">
+        <th><span class="dash-bt-name">${b.p ? prodMark(b.p, 18) : ''}${_esc(b.name)}</span><small>${c.affiliates.size} afiliado${c.affiliates.size === 1 ? '' : 's'}</small></th>
+        <td><b>${_fmt(c.deposits)}</b>${d(c.deposits, p.deposits)}</td>
+        <td><b>${_fmtInt(c.registrations)}</b>${d(c.registrations, p.registrations)}</td>
+        <td><b>${_fmtInt(c.ftd)}</b>${d(c.ftd, p.ftd)}</td>
+        <td><b style="${c.ngr < 0 ? 'color:var(--red)' : ''}">${_fmt(c.ngr)}</b>${d(c.ngr, p.ngr)}</td>
+      </tr>`;
+    }).join('');
+    el.innerHTML = `<div class="dash-bt-wrap"><table class="dash-bt">
+      <thead><tr><th>Marca</th><th>Depósitos</th><th>Cadastros</th><th>FTDs</th><th>Lucro (NGR)</th></tr></thead>
+      <tbody>${rows}</tbody></table>
+      ${all ? '' : '<p class="dash-bt-note">Variação contra o período anterior de mesmo tamanho.</p>'}</div>`;
+    if (window.lucide) lucide.createIcons();
+  }
+
   function _monthKeys(n) {
     const now = new Date();
     const keys = [];
@@ -323,6 +366,24 @@
     const canvas = document.getElementById('dash-chart-ngr');
     if (!canvas || typeof Chart === 'undefined') return;
     const months = _monthKeys(12);
+    if (window._dashNgrChart) window._dashNgrChart.destroy();
+    const sub = document.getElementById('dash-ngr-sub');
+    if (!_bp()) {
+      // 3C: uma barra por marca em cada mês (lado a lado, sem empilhar)
+      const bs = _brands();
+      const map = {}; bs.forEach(b => { map[b.name] = {}; months.forEach(m => map[b.name][m.key] = 0); });
+      _affAll().forEach(r => {
+        const k = String(r.date || '').substring(0, 7), b = String(r.brand || 'Outros');
+        if (map[b] && map[b][k] !== undefined) map[b][k] += Number(r.netRev) || 0;
+      });
+      if (sub) sub.textContent = _affAll().length ? 'por marca · últimos 12m' : 'Sem dados';
+      window._dashNgrChart = new Chart(canvas.getContext('2d'), {
+        type: 'bar',
+        data: { labels: months.map(m => m.label), datasets: bs.map(b => ({ label: b.name, data: months.map(m => map[b.name][m.key]), backgroundColor: b.color, borderRadius: 4 })) },
+        options: _chartOpts(false, (v) => _fmt(v), true)
+      });
+      return;
+    }
     const map = {}; months.forEach(m => map[m.key] = 0);
     _affAll().forEach(r => {
       const k = String(r.date || '').substring(0, 7);
@@ -330,9 +391,7 @@
     });
     const data = months.map(m => map[m.key]);
     const total = data.reduce((s, v) => s + v, 0);
-    document.getElementById('dash-ngr-sub').textContent = _affAll().length ? `Total 12m: ${_fmt(total)}` : 'Sem dados';
-
-    if (window._dashNgrChart) window._dashNgrChart.destroy();
+    if (sub) sub.textContent = _affAll().length ? `Total 12m: ${_fmt(total)}` : 'Sem dados';
     const pos = cssVar('--theme'), neg = cssVar('--red', '#ef4444');
     window._dashNgrChart = new Chart(canvas.getContext('2d'), {
       type: 'bar',
@@ -356,22 +415,17 @@
       if (!byBrand[b]) { byBrand[b] = {}; months.forEach(m => byBrand[b][m.key] = 0); }
       byBrand[b][k] += Number(r.ftd) || 0;
     });
-    const palette = [cssVar('--theme'), cssVar('--blue', '#3b82f6'), cssVar('--amber', '#f59e0b'), cssVar('--purple', '#a855f7'), cssVar('--green', '#10b981'), cssVar('--text3', '#8a919e')];
-    const brands = Object.keys(byBrand).sort((a, b) => {
-      const sa = Object.values(byBrand[a]).reduce((s, v) => s + v, 0), sb = Object.values(byBrand[b]).reduce((s, v) => s + v, 0);
-      return sb - sa;
-    });
-    const total = brands.reduce((s, b) => s + Object.values(byBrand[b]).reduce((x, v) => x + v, 0), 0);
-    document.getElementById('dash-ftd-sub').textContent = total ? `${_fmtInt(total)} FTDs · últimos 6m` : 'Sem dados';
+    const bs = _brands().filter(b => byBrand[b.name]);
+    document.getElementById('dash-ftd-sub').textContent = bs.length ? 'por marca · últimos 6m' : 'Sem dados';
 
     if (window._dashFtdChart) window._dashFtdChart.destroy();
     window._dashFtdChart = new Chart(canvas.getContext('2d'), {
       type: 'bar',
       data: {
         labels: months.map(m => m.label),
-        datasets: brands.map((b, i) => ({ label: b, data: months.map(m => byBrand[b][m.key]), backgroundColor: palette[i % palette.length], borderRadius: 4 }))
+        datasets: bs.map(b => ({ label: b.name, data: months.map(m => byBrand[b.name][m.key]), backgroundColor: b.color, borderRadius: 4 }))
       },
-      options: _chartOpts(true)
+      options: _chartOpts(false, null, true)
     });
   }
 
@@ -429,15 +483,15 @@
     }).join('');
   }
 
-  function _chartOpts(stacked = false, tickFmt = null) {
+  function _chartOpts(stacked = false, tickFmt = null, legend = stacked) {
     const gridColor = cssVar('--gb', 'rgba(128,128,128,0.15)');
     const textColor = cssVar('--text3', '#8a919e');
     return {
       responsive: true,
       maintainAspectRatio: false,
       plugins: {
-        legend: { display: stacked, position: 'bottom', labels: { color: textColor, font: { size: 11 }, usePointStyle: true, boxWidth: 6 } },
-        tooltip: { backgroundColor: cssVar('--text'), titleColor: cssVar('--bg'), bodyColor: cssVar('--bg'), padding: 10, cornerRadius: 6, displayColors: stacked },
+        legend: { display: legend, position: 'bottom', labels: { color: textColor, font: { size: 11 }, usePointStyle: true, boxWidth: 6 } },
+        tooltip: { backgroundColor: cssVar('--text'), titleColor: cssVar('--bg'), bodyColor: cssVar('--bg'), padding: 10, cornerRadius: 6, displayColors: legend },
       },
       scales: {
         x: { stacked, grid: { color: gridColor, display: false }, ticks: { color: textColor, font: { size: 10 } } },
