@@ -65,8 +65,8 @@
   // ── MOUNT ─────────────────────────────────────────────────
   async function bDash(el) {
     el.innerHTML = `
-    <div class="mod-wrap">
-      ${modHdr('Dashboard — Comercial')}
+    ${modHdr('Dashboard — Comercial')}
+    <div class="mod-body">
       ${heroHTML('dashboard', 'CRM Comercial', 'Dashboard', _bp() ? `Resultados e funil comercial do ${_bp().name}` : 'Resultados dos afiliados e saúde do funil comercial de todas as marcas')}
       <div class="mod-main">
 
