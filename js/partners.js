@@ -93,7 +93,7 @@
     if (m.lband_hours) out.push(`${m.lband_hours} h de L-Band`);
     return out.join(' · ');
   }
-  const PRODUCT_ORDER = ['rips', 'chute', 'sortudão', 'sortudao', 'naipe', 'cap', 'fortuna'];
+  const PRODUCT_ORDER = ['rips', 'naipe', 'chute', 'sortudão', 'sortudao', 'cap', 'fortuna'];
   const MONTHS = ['janeiro', 'fevereiro', 'março', 'abril', 'maio', 'junho', 'julho', 'agosto', 'setembro', 'outubro', 'novembro', 'dezembro'];
   const WEEKDAYS = ['Seg', 'Ter', 'Qua', 'Qui', 'Sex', 'Sáb', 'Dom'];
 
@@ -260,9 +260,9 @@
   // Cada produto é um mundo à parte: abas fixas, nunca "todos".
   function _products() {
     const rank = (n) => { const i = PRODUCT_ORDER.indexOf((n || '').toLowerCase()); return i < 0 ? 99 : i; };
-    return (STATE.crm.products || [])
-      .filter(pr => pr.status !== 'inactive' || L('partners').some(p => p.product_id === pr.id))
-      .sort((a, b) => (rank(a.name) - rank(b.name)) || a.name.localeCompare(b.name));
+    // Marca oculta (inativa) some das abas, mesmo com parceiros cadastrados
+    const list = (STATE.crm.products || []).filter(pr => pr.status !== 'inactive');
+    return window.sortProducts ? sortProducts(list) : list.sort((a, b) => (rank(a.name) - rank(b.name)) || a.name.localeCompare(b.name));
   }
   // Parceiros do produto da aba (sem filtros de busca/situação)
   const _inProduct = () => L('partners').filter(p => p.product_id === _product);

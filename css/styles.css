@@ -8285,3 +8285,11 @@ html.boot-mod #hub{display:none !important;}
 .ptn-pc-stats > div{display:flex;flex-direction:column;gap:1px;min-width:0;}
 .ptn-pc-stats b{font-size:15px;font-weight:600;color:var(--text);font-variant-numeric:tabular-nums;}
 .ptn-pc-stats small{font-size:11px;color:var(--text3);}
+
+/* Configurações > Produtos: ordem e ocultar marca */
+.st-product-card.is-hidden{opacity:.6;}
+.st-product-order{display:inline-flex;align-items:center;gap:2px;margin-right:auto;font-size:11px;color:var(--text3);font-variant-numeric:tabular-nums;}
+.st-product-order .hdr-icon-btn{width:24px;height:24px;}
+.st-product-order .hdr-icon-btn svg{width:13px;height:13px;}
+.st-product-order .hdr-icon-btn:disabled{opacity:.3;pointer-events:none;}
+.st-product-order span{min-width:20px;text-align:center;}

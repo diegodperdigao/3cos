@@ -59,12 +59,16 @@
     if (!STATE.crm?.loaded || !STATE.crm.products?.length) return;
     try { localStorage.setItem(_cacheKey, JSON.stringify({ products: STATE.crm.products, stages: STATE.crm.stages || [] })); } catch (_) {}
   }
-  // Ordem das marcas: Rips, Chute, Sortudão, Naipe; as outras depois, em ordem alfabética
-  const ORDER = ['rips', 'chute', 'sortudao', 'naipe'];
+  // Ordem das marcas: a definida em Configurações > Produtos (position);
+  // sem ordem definida, Rips, Naipe, Chute e as outras em ordem alfabética.
+  const ORDER = ['rips', 'naipe', 'chute', 'sortudao'];
   window.sortProducts = (list) => [...list].sort((a, b) => {
+    const pa = a.position == null ? 999 : Number(a.position), pb = b.position == null ? 999 : Number(b.position);
     const ra = ORDER.indexOf(fold(a.name)), rb = ORDER.indexOf(fold(b.name));
-    return ((ra < 0 ? 99 : ra) - (rb < 0 ? 99 : rb)) || String(a.name).localeCompare(String(b.name), 'pt-BR');
+    return (pa - pb) || ((ra < 0 ? 99 : ra) - (rb < 0 ? 99 : rb)) || String(a.name).localeCompare(String(b.name), 'pt-BR');
   });
+  // Marcas visíveis no sistema (ocultar = status 'inactive' em Configurações)
+  window.visibleProducts = (list) => sortProducts((list || crmProducts()).filter(p => p.status !== 'inactive'));
   const products = () => sortProducts(crmProducts().filter(p => p.status !== 'inactive'));
   const canSee = (id) => {
     const u = STATE.user; if (!u) return false;

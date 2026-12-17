@@ -613,7 +613,7 @@ No final, me diga quantos foram salvos, quantos não encontrados e se houve algu
   function _renderProductFilter() {
     const g = document.getElementById('ctc-product-filter-group');
     if (!g) return;
-    const products = STATE.crm.products || [];
+    const products = window.visibleProducts ? visibleProducts(STATE.crm.products || []) : (STATE.crm.products || []);
     if (!products.length) { g.style.display = 'none'; return; }
     g.style.display = '';
     g.innerHTML = `<span class="ctc-filter-lbl">Produto</span>
