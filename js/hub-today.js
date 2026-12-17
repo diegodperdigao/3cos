@@ -98,6 +98,65 @@
     </button>`;
   }
 
+  // ── Painel de uma marca (Início) ──────────────────────────
+  // Resultados da marca inteira (mesma fonte do Dashboard: relatórios + parceiros),
+  // mês até hoje × mesmo trecho do mês anterior, com o dia a dia de cadastros.
+  function _panel(pr, today) {
+    const meta = window.brandMeta ? brandMeta(pr) : { slug: 'custom', logo: pr.logo_url, accent: prodColor(pr) };
+    const logo = meta.logo || pr.logo_url, logoDark = meta.logoDark || logo;
+    const mark = logo ? `<img class="brand-h-dark" src="${esc(logo)}" alt="${esc(pr.name)}"><img class="brand-h-light" src="${esc(logoDark)}" alt="${esc(pr.name)}">` : `<b>${esc(pr.name)}</b>`;
+    const ld = !STATE.crm?.ptnLoaded, ldCrm = !STATE.crm?.loaded;
+    const s = _stats(pr, today);
+    const now = new Date(today + 'T12:00:00');
+    const y = now.getFullYear(), m = now.getMonth(), d = now.getDate();
+    const name = String(pr.name || '').toLowerCase();
+    const mine = (rows) => rows.filter(r => String(r.brand || '').toLowerCase() === name);
+    const K = (dt) => AFF.dateKey(dt);
+    const lastPrev = new Date(y, m, 0).getDate();
+    const curRows = window.AFF ? mine(AFF.rows(K(new Date(y, m, 1)), K(now))) : [];
+    const prevRows = window.AFF ? mine(AFF.rows(K(new Date(y, m - 1, 1)), K(new Date(y, m - 1, Math.min(d, lastPrev))))) : [];
+    const cur = window.AFF ? AFF.sum(curRows) : { deposits: 0, registrations: 0, ftd: 0, ngr: 0, affiliates: new Set() };
+    const prev = window.AFF ? AFF.sum(prevRows) : cur;
+    const has = curRows.length > 0;
+    const brl = (v) => { const n = Number(v) || 0; return Math.abs(n) >= 1e6 ? 'R$ ' + (n / 1e6).toLocaleString('pt-BR', { maximumFractionDigits: 2 }) + ' mi' : Math.abs(n) >= 1e4 ? 'R$ ' + (n / 1e3).toLocaleString('pt-BR', { maximumFractionDigits: 1 }) + ' mil' : n.toLocaleString('pt-BR', { style: 'currency', currency: 'BRL', maximumFractionDigits: 0 }); };
+    const delta = (c, p) => {
+      if (!has) return '<em>&nbsp;</em>';
+      if (!(p > 0)) return '<em>sem base no mês anterior</em>';
+      const v = Math.round((c - p) / p * 100);
+      return `<em class="${v > 0 ? 'up' : v < 0 ? 'down' : ''}">${v > 0 ? '+' : ''}${v}% vs ${MONTHS[(m + 11) % 12].slice(0, 3)}</em>`;
+    };
+    const kpi = (lbl, val, sub, cls = '') => `<div class="hubp-kpi ${cls}"><small>${lbl}</small><b>${val}</b>${sub}</div>`;
+    // Cadastros por dia no mês (barras)
+    const days = new Date(y, m + 1, 0).getDate();
+    const byDay = new Array(days).fill(0);
+    curRows.forEach(r => { const dd = Number(String(r.date).slice(8, 10)); if (dd >= 1 && dd <= days) byDay[dd - 1] += Number(r.registrations) || 0; });
+    const max = Math.max(1, ...byDay);
+    const bars = byDay.map((v, i) => `<i class="${i + 1 > d ? 'fut' : ''}" style="height:${Math.max(v ? 6 : 2, Math.round(v / max * 100))}%" title="${i + 1}/${m + 1}: ${fmtInt(v)} cadastros"></i>`).join('');
+    const mini = (lbl, val, cls = '') => `<span class="${cls}"><b>${val}</b>${lbl}</span>`;
+    const v = (x) => (ld ? '–' : x), vc = (x) => (ldCrm ? '–' : x);
+    return `<button class="hubp" style="--pc:${esc(meta.accent || prodColor(pr))}" onclick="enterBrand('${pr.id}')" title="Entrar no universo ${esc(pr.name)}">
+      <div class="hubp-head">
+        <span class="hubp-logo">${mark}</span>
+        <span class="hubp-sub">${has ? `${cur.affiliates.size} afiliado${cur.affiliates.size === 1 ? '' : 's'} com resultado em ${MONTHS[m]}` : `sem resultado lançado em ${MONTHS[m]}`}</span>
+        <span class="hubp-go">Entrar <i data-lucide="arrow-right"></i></span>
+      </div>
+      <div class="hubp-body">
+        <div class="hubp-kpis">
+          ${kpi('Depósitos', has ? brl(cur.deposits) : '—', delta(cur.deposits, prev.deposits), 'big')}
+          ${kpi('Cadastros', has ? fmtInt(cur.registrations) : '—', delta(cur.registrations, prev.registrations))}
+          ${kpi('FTDs', has ? fmtInt(cur.ftd) : '—', delta(cur.ftd, prev.ftd))}
+          ${kpi('NGR', has && cur.ngr ? brl(cur.ngr) : '—', has && cur.ngr ? delta(cur.ngr, prev.ngr) : '<em>&nbsp;</em>', cur.ngr < 0 ? 'neg' : '')}
+          ${kpi('A pagar', v(s.invest ? brl(s.invest) : '—'), `<em>${v(fmtInt(s.partners))} parceiro${s.partners === 1 ? '' : 's'} em operação</em>`)}
+        </div>
+        <div class="hubp-chart" aria-label="Cadastros por dia em ${MONTHS[m]}"><small>Cadastros por dia</small><div class="hubp-bars">${bars}</div></div>
+      </div>
+      <div class="hubp-foot">
+        <span class="hubp-grp"><small>Pipeline</small>${mini('em aberto', vc(fmtInt(s.open)))}${mini('novos no mês', vc(fmtInt(s.newLeads)))}${mini('fechados no mês', vc(fmtInt(s.won)))}</span>
+        <span class="hubp-grp"><small>Parceiros</small>${mini('escopo cumprido', v(s.scope == null ? '—' : s.scope + '%'))}${mini(s.late === 1 ? 'atrasada' : 'atrasadas', v(fmtInt(s.late)), s.late && !ld ? 'late' : '')}</span>
+      </div>
+    </button>`;
+  }
+
   // ── Resultados (topo do Início) ───────────────────────────
   // Mesma fonte do Dashboard (AFF: relatórios das casas + resultados dos parceiros).
   // Mês atual até hoje × mesmo trecho do mês anterior; sem lançamento no mês, mostra
@@ -186,7 +245,7 @@
     // Sem total geral no topo: resultados ficam separados por marca (somar marcas distorce)
     el.innerHTML = (list.length
       ? `<div class="hubt-sec-hdr hubt-brands-hdr"><span>Marcas</span><i>${MONTHS[now.getMonth()]} até hoje · clique para entrar</i></div>
-         <section class="hubt-brands" data-n="${list.length}" aria-label="Marcas">${list.map(pr => _card(pr, today)).join('')}</section>
+         <section class="hubp-list" aria-label="Marcas">${list.map(pr => _panel(pr, today)).join('')}</section>
          ${_todayDeliveries(today)}`
       : `<div class="hubt-empty">Nenhuma marca cadastrada. Cadastre em Configurações › Produtos.</div>`);
     if (window.renderSide) renderSide();
