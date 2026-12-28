@@ -138,6 +138,19 @@ document.addEventListener('visibilitychange', () => {
   _hiddenAt = 0;
 });
 
+// O Supabase devolve no máximo 1000 linhas por request, mesmo com range maior:
+// pagina até acabar. A consulta precisa de ordem estável (terminar em id).
+const _pageAll = async (build) => {
+  const size = 1000; let from = 0; const out = [];
+  for (;;) {
+    const { data, error } = await build().range(from, from + size - 1);
+    if (error) return { data: out.length ? out : null, error };
+    out.push(...(data || []));
+    if (!data || data.length < size) return { data: out, error: null };
+    from += size;
+  }
+};
+
 // Parceiros fixos: tabelas partners / partner_scope / partner_deliveries /
 // partner_results. Resultados somam no Dashboard via AFF.all() (widgets.js).
 CRM.loadPartners = async () => {
@@ -146,9 +159,9 @@ CRM.loadPartners = async () => {
   try {
     const [p, s, d, r] = await Promise.all([
       sb.from('partners').select('*').order('name'),
-      sb.from('partner_scope').select('*'),
-      sb.from('partner_deliveries').select('*').order('due_date', { nullsFirst: false }).range(0, 9999),
-      sb.from('partner_results').select('*').range(0, 9999),
+      _pageAll(() => sb.from('partner_scope').select('*').order('id')),
+      _pageAll(() => sb.from('partner_deliveries').select('*').order('due_date', { nullsFirst: false }).order('id')),
+      _pageAll(() => sb.from('partner_results').select('*').order('id')),
     ]);
     const err = [p, s, d, r].find(x => x.error);
     if (err) {
@@ -162,7 +175,7 @@ CRM.loadPartners = async () => {
     STATE.crm.partnerDeliveries = d.data || [];
     STATE.crm.partnerResults = r.data || [];
     // Resultado diário do backoffice (migration 009). Sem a tabela, segue sem ele.
-    const dly = await sb.from('partner_daily').select('*').range(0, 19999);
+    const dly = await _pageAll(() => sb.from('partner_daily').select('*').order('day').order('id'));
     STATE.crm.partnerDaily = dly.error ? [] : (dly.data || []);
     STATE.crm.ptnLoaded = true;
     return true;
@@ -192,17 +205,7 @@ async function _crmLoadAll() {
   }
 
   const sb = window.sb.schema('crm');
-  // O Supabase devolve no máximo 1000 linhas por request: pagina até acabar.
-  const all = async (build) => {
-    const size = 1000; let from = 0; const out = [];
-    for (;;) {
-      const { data, error } = await build().range(from, from + size - 1);
-      if (error) return { data: out.length ? out : null, error };
-      out.push(...(data || []));
-      if (!data || data.length < size) return { data: out, error: null };
-      from += size;
-    }
-  };
+  const all = _pageAll;
   try {
     const [contacts, products, tags, stages, cards, tasks, contactTags, profiles] = await Promise.all([
       all(() => sb.from('contacts').select('*').order('created_at', { ascending: false }).order('id')),
